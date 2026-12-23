@@ -1,0 +1,65 @@
+# Jupyter Notes
+
+A VS Code sidebar for notes about your Jupyter notebooks. You write in Markdown, and a note can link to notebook cells: click the link and the notebook scrolls there.
+
+![A note about Gaussian noise next to the notebook cell it links to](docs/screenshot.png)
+
+I made it to keep study notes out of my notebooks while still being able to jump to the code they are about.
+
+## Install
+
+You need VS Code 1.100 or newer and Node.js 20 or newer.
+
+```sh
+npm install
+npx vsce package --skip-license -o jupyter-notes.vsix
+code --install-extension jupyter-notes.vsix
+```
+
+Then run "Developer: Reload Window" in VS Code.
+
+## Notes
+
+Open a project folder and click the page-and-pencil icon in the Activity Bar. The + button makes a note and files it under the notebook you have open. Right-click a note to rename or delete it.
+
+Notes open as formatted text. Press Edit to change the Markdown. Math goes between dollar signs, `$\sigma^2$` in a line or `$$...$$` on its own. Everything saves as you type and works offline.
+
+## Links to cells
+
+To link a note's title to a cell, select the cell in the notebook and press "Link to cell" above the note. Clicking the title then takes you to that cell.
+
+To link from inside the text, do one of these:
+
+- Press the note icon in a cell's toolbar. The link is added to the end of the open note.
+- Type `[[` while editing and pick a cell.
+- Type the cell's number, as in `[[cell:12]]`, or `[[denoising.ipynb#cell:12]]` for a cell in another notebook.
+
+When you go back to the preview, a typed number is replaced by the cell's ID, so the link still works after you add or move cells. If the cell is deleted, the link is marked "not found".
+
+Notebooks saved in a format older than nbformat 4.5 have no cell IDs. There, a link finds its cell by the first line of code, and changing that line breaks the link.
+
+## Where notes are stored
+
+Each note is a Markdown file in `.jupyter-notes/` in your project folder. The notebook and the linked cell are written at the top:
+
+```markdown
+---
+notebook: denoising.ipynb
+cell: {"id":"a1b2c3","text":"def add_noise(x, sigma=0.2):"}
+---
+# Gaussian noise
+
+Used in [[#a1b2c3 def add_noise(x, sigma=0.2):]].
+```
+
+Add `.jupyter-notes/` to `.gitignore` if you don't want to commit your notes with the project.
+
+## Development
+
+Press F5 in VS Code to run the extension in a second window.
+
+```sh
+npm run check        # types
+npm test             # unit tests
+npm run test:vscode  # opens VS Code with a temporary profile and tests in there
+```
