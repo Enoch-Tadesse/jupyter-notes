@@ -2,8 +2,8 @@
   "name": "jupyter-notes",
   "displayName": "Jupyter Notes",
   "description": "A sidebar for Markdown notes that live next to your Jupyter notebooks.",
-  "version": "0.6.1",
-  "publisher": "local",
+  "version": "0.6.2",
+  "publisher": "HenokTadesse",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": {

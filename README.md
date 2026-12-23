@@ -16,7 +16,11 @@ Open a project folder and click the page-and-pencil icon in the Activity Bar. Th
 
 Notes open as formatted text. Double-click a word to edit the Markdown at that spot, or double-click a title to rename the note. Math goes between dollar signs, `$\sigma^2$` in a line or `$$...$$` on its own. `- [ ]` makes a checkbox you can tick in the preview. Image paths can start from the project folder, as in `![Loss](outputs/loss.png)`. Everything saves as you type and works offline.
 
+![A note with checkboxes, a table and code, open in a tab beside the notebook](docs/tab.png)
+
 The magnifier icon searches the text of all notes. VS Code's own search skips them if `.jupyter-notes/` is in `.gitignore`.
+
+![Searching all notes for the word clip](docs/search.png)
 
 | Key | Action |
 |---|---|
@@ -28,6 +32,8 @@ The magnifier icon searches the text of all notes. VS Code's own search skips th
 | `F2`, `Delete` | rename or delete the note selected in the list |
 
 ## Links to cells
+
+![Clicking note titles and links, and the notebook scrolling to their cells](docs/links.gif)
 
 To link a note's title to a cell, select the cell in the notebook and press "Link to cell" above the note. Clicking the title then takes you to that cell.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- More screenshots in the README
+
 ## 0.6.1
 
 First version on the VS Code Marketplace.
