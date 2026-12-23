@@ -35,29 +35,39 @@ export async function revealCell(notebook: vscode.NotebookDocument, index: numbe
   editor.revealRange(range, vscode.NotebookEditorRevealType.AtTop);
 }
 
-/** Asks for a cell, starting on the one selected in the notebook. */
-export async function pickCell(notebook: vscode.NotebookDocument, link: CellLink | undefined): Promise<number | undefined> {
-  const editor = vscode.window.visibleNotebookEditors.find((e) => e.notebook === notebook);
-  const selected = editor?.selection.start ?? (link ? resolveCell(link, cellsOf(notebook)) : 0);
-  const items = notebook.getCells().map((cell) => ({
-    label: `Cell ${cell.index + 1}`,
-    description: firstLine(cell.document.getText()) || '(empty)',
-    iconPath: new vscode.ThemeIcon(cell.kind === vscode.NotebookCellKind.Markup ? 'markdown' : 'code'),
-    detail: cell.index === selected && editor ? 'Selected in the notebook' : undefined,
-    index: cell.index,
-  }));
-  const picker = vscode.window.createQuickPick<(typeof items)[number]>();
-  picker.title = `Link to a cell in ${path.basename(notebook.uri.fsPath)}`;
+/** Asks for a cell, starting on the one selected in the first notebook. */
+export async function pickCell(
+  title: string,
+  notebooks: vscode.NotebookDocument[],
+  link?: CellLink,
+): Promise<{ notebook: vscode.NotebookDocument; index: number } | undefined> {
+  type Item = vscode.QuickPickItem & { notebook?: vscode.NotebookDocument; index?: number };
+  const editor = vscode.window.visibleNotebookEditors.find((e) => e.notebook === notebooks[0]);
+  const selected = editor?.selection.start ?? (link ? resolveCell(link, cellsOf(notebooks[0])) : 0);
+  const items = notebooks.flatMap((notebook): Item[] => [
+    { label: path.basename(notebook.uri.fsPath), kind: vscode.QuickPickItemKind.Separator },
+    ...notebook.getCells().map((cell): Item => ({
+      label: `Cell ${cell.index + 1}`,
+      description: firstLine(cell.document.getText()) || '(empty)',
+      iconPath: new vscode.ThemeIcon(cell.kind === vscode.NotebookCellKind.Markup ? 'markdown' : 'code'),
+      detail: editor?.notebook === notebook && cell.index === selected ? 'Selected in the notebook' : undefined,
+      notebook,
+      index: cell.index,
+    })),
+  ]);
+  const picker = vscode.window.createQuickPick<Item>();
+  picker.title = title;
   picker.placeholder = 'Type a cell number or some of its code';
   picker.matchOnDescription = true;
   picker.items = items;
-  picker.activeItems = items.filter((i) => i.index === selected);
+  picker.activeItems = items.filter((i) => i.notebook === notebooks[0] && i.index === selected);
   try {
-    return await new Promise((resolve) => {
-      picker.onDidAccept(() => resolve(picker.selectedItems[0]?.index));
+    const item = await new Promise<Item | undefined>((resolve) => {
+      picker.onDidAccept(() => resolve(picker.selectedItems[0]));
       picker.onDidHide(() => resolve(undefined));
       picker.show();
     });
+    return item?.notebook && item.index !== undefined ? { notebook: item.notebook, index: item.index } : undefined;
   } finally {
     picker.dispose();
   }

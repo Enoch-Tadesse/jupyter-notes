@@ -4,7 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { linkTo, parseLink, resolveCell } from '../src/cellLink';
-import { renderMarkdown } from '../src/markdown';
+import { appendRef, displayLabel, formatRef, parseRef, pinRefs } from '../src/cellRefs';
+import { renderMarkdown as render } from '../src/markdown';
 import { NoteDocuments } from '../src/noteDocuments';
 import { cellOf, createNote, freePath, listNotes, notebookOf, NOTES_DIR, slugify, splitNote, titleOf, withCell, withTitle } from '../src/noteFiles';
 
@@ -160,6 +161,7 @@ test('edits to a closed note are ignored, so a deleted note stays deleted', asyn
   assert.equal(fs.existsSync(file), false);
 });
 
+const renderMarkdown = (text: string) => render(text, (ref) => ({ text: displayLabel(ref), tip: 'tip', broken: false }));
 const cells = (...list: string[]) => list.map((s) => {
   const [id, source] = s.split('|');
   return { id: id || undefined, source };
@@ -216,4 +218,45 @@ test('preview formats Markdown and math, and never runs HTML from a note', () =>
   const unsafe = renderMarkdown('<img src=x onerror=alert(1)>\n\n[a](javascript:alert(1))');
   assert.ok(!unsafe.includes('<img') && !unsafe.includes('href="javascript'));
   assert.doesNotThrow(() => renderMarkdown('$\\broken{$'));
+});
+
+test('references are written and read back, whatever the names contain', () => {
+  const round = (notebook: string | undefined, link: { id?: string; nth?: number; text: string }) => {
+    const ref = parseRef(formatRef(notebook, link))!;
+    assert.equal(ref.notebook, notebook);
+    return ref;
+  };
+  assert.equal(formatRef(undefined, { id: 'a1', text: 'x = 1' }), '[[#a1 x = 1]]');
+  assert.deepEqual(round('My notes/a b #2 [x] 100%25.ipynb', { id: 'a1', text: 'x' }).target, { link: { id: 'a1', text: 'x' } });
+  assert.deepEqual(round(undefined, { nth: 2, text: '' }).target, { link: { nth: 2, text: '' } });
+  assert.deepEqual(parseRef('[[cell:12]]')?.target, { number: 12 });
+  assert.deepEqual(parseRef('[[a b.ipynb#cell:3]]'), { notebook: 'a b.ipynb', target: { number: 3 }, label: '' });
+  for (const no of ['[[1, 2]]', '[[cell:]]', '[[page]]', '[[a.md#x]]']) assert.equal(parseRef(no), undefined, no);
+});
+
+test('a reference to a line with brackets still finds its cell without ids', () => {
+  const list = cells('|a', '|m = np.array([[1, 2], [3, 4]])  # ' + 'long '.repeat(30));
+  const { target } = parseRef(formatRef(undefined, linkTo(list, 1)))!;
+  assert.ok('link' in target);
+  assert.equal(resolveCell(target.link, [...cells('|new'), ...list]), 2);
+});
+
+test('pinning swaps numbers for lasting references, but not in code', () => {
+  const pin = (_r: unknown, n: number) => (n === 12 ? '[[#a1 x]]' : undefined);
+  assert.equal(pinRefs('[[cell:12]] `[[cell:12]]` [[cell:9]]\n```\n[[cell:12]]\n```\n[[cell:12]]', pin), '[[#a1 x]] `[[cell:12]]` [[cell:9]]\n```\n[[cell:12]]\n```\n[[#a1 x]]');
+});
+
+test('references render as escaped buttons, also in tables, but not in code', () => {
+  const html = renderMarkdown('[[#a1 # ---- Paths ----]] `[[#a1 x]]`\n\n|a|\n|-|\n|[[#b2 <b>"y"]]|');
+  assert.ok(html.includes('data-ref="[[#a1 # ---- Paths ----]]"') && html.includes('>Paths</button>'), html);
+  assert.ok(html.includes('<code>[[#a1 x]]</code>'));
+  assert.ok(html.includes('<td><button') && html.includes('&lt;b&gt;&quot;y&quot;</button>') && !html.includes('<b>'));
+  assert.equal(renderMarkdown('$[[cell:1]]$').includes('data-ref'), false);
+});
+
+test('adding a reference continues a list or starts one', () => {
+  assert.equal(appendRef('# T\n\n', 'R'), '# T\n\n- R\n');
+  assert.equal(appendRef('# T\n\n- a\n', 'R'), '# T\n\n- a\n- R\n');
+  assert.equal(appendRef('', 'R'), '- R\n');
+  assert.equal(titleOf('# Noise in [[#a1 step one]]', '/x/a.md'), 'Noise in step one');
 });

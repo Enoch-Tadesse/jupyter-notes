@@ -2,6 +2,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseLink, type CellLink } from './cellLink';
+import { withoutRefs } from './cellRefs';
 
 export const NOTES_DIR = '.jupyter-notes';
 
@@ -49,7 +50,8 @@ const HEADING = /^(\s*#[ \t]+)(\S.*?)[ \t]*(?=\r?\n|$)/;
 
 /** The title is the note's opening `# Heading`, or its file name when there is none. */
 export function titleOf(body: string, file: string): string {
-  return HEADING.exec(body)?.[2] ?? path.basename(file, '.md');
+  const heading = HEADING.exec(body)?.[2];
+  return heading ? withoutRefs(heading) : path.basename(file, '.md');
 }
 
 /** Rewrites the opening heading. A note without one is left alone: its file name is its title. */

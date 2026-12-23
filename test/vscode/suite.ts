@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { parseRef } from '../../src/cellRefs';
 import type { TestApi } from '../../src/extension';
 
 async function until(what: string, ok: () => boolean): Promise<void> {
@@ -74,7 +75,7 @@ async function suite(root: string): Promise<void> {
   await until('jump to cell', () => top() === 40);
   await until('cell on screen', () => vscode.window.activeNotebookEditor!.visibleRanges.some((r) => r.start <= 40 && 40 < r.end));
   assert.equal(vscode.window.tabGroups.all.flatMap((g) => g.tabs).length, 1);
-  assert.equal(api.linkLabel(linked)?.text, 'Cell 41');
+  assert.equal(api.titleLabel(linked)?.text, 'Cell 41');
 
   const change = async (...edits: vscode.NotebookEdit[]) => {
     const edit = new vscode.WorkspaceEdit();
@@ -85,12 +86,29 @@ async function suite(root: string): Promise<void> {
   await change(vscode.NotebookEdit.insertCells(0, [cell('new'), cell('newer')]));
   await vscode.commands.executeCommand('jupyterNotes.openNote', renamed);
   await until('jump after insert', () => top() === 42);
-  assert.equal(api.linkLabel(linked)?.text, 'Cell 43');
+  assert.equal(api.titleLabel(linked)?.text, 'Cell 43');
+
+  // References inside the text: added from a cell, typed by number, and to another notebook.
+  await vscode.commands.executeCommand('jupyterNotes.addToNote', notebook.cellAt(5));
+  assert.match(linked.text, /\n- \[\[#cell-3 x3 = 3\]\]\n$/);
+  api.editor.receive({ type: 'edit', id: linked.id, text: '# Renamed\nSee [[cell:12]], `[[cell:12]]`, [[cell:999]] and [[other.ipynb#cell:2]].' });
+  api.editor.receive({ type: 'preview', id: linked.id });
+  await until('numbers pinned', () => linked.text === '# Renamed\nSee [[#cell-9 x9 = 9]], `[[cell:12]]`, [[cell:999]] and [[other.ipynb#~1 plot()]].');
+  const goTo = async (ref: string, name: string, index: number) => {
+    api.editor.receive({ type: 'ref', id: linked.id, ref });
+    await until(`jump to ${ref}`, () => top() === index && vscode.window.activeNotebookEditor!.notebook.uri.path.endsWith(name));
+  };
+  await goTo('[[other.ipynb#~1 plot()]]', 'other.ipynb', 1);
+  await goTo('[[#cell-9 x9 = 9]]', 'demo.ipynb', 11);
+  const label = (ref: string) => api.refLabel(linked, parseRef(ref)!);
+  assert.deepEqual([label('[[#cell-9 x9 = 9]]').text, label('[[#cell-9 x9 = 9]]').broken], ['Cell 12: x9 = 9', false]);
+  assert.equal(label('[[#gone Old]]').broken, true);
+  await until('autosave of references', () => fs.readFileSync(renamed, 'utf8').endsWith(linked.text));
 
   await change(vscode.NotebookEdit.deleteCells(new vscode.NotebookRange(42, 43)));
-  assert.equal(api.linkLabel(linked)?.broken, true);
+  assert.equal(api.titleLabel(linked)?.broken, true);
   await vscode.commands.executeCommand('jupyterNotes.unlinkNote', renamed);
-  assert.equal(api.linkLabel(linked), undefined);
+  assert.equal(api.titleLabel(linked), undefined);
   await vscode.commands.executeCommand('workbench.action.files.revert');
 
   await api.remove(renamed, false); // no trash: the test folder is in /tmp, which has none

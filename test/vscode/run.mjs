@@ -15,6 +15,12 @@ fs.writeFileSync(path.join(workspace, 'sub', 'demo.ipynb'), JSON.stringify({
   metadata: {}, nbformat: 4, nbformat_minor: 5,
 }));
 
+// Saved in the older format, without cell ids, and with two identical cells.
+fs.writeFileSync(path.join(workspace, 'other.ipynb'), JSON.stringify({
+  cells: ['plot()', 'plot()'].map((source) => ({ cell_type: 'code', execution_count: null, metadata: {}, outputs: [], source: [source] })),
+  metadata: {}, nbformat: 4, nbformat_minor: 2,
+}));
+
 const command = process.env.VSCODE_COMMAND ?? 'code';
 const env = { ...process.env };
 for (const key of Object.keys(env)) if (key.startsWith('VSCODE_') || key === 'ELECTRON_RUN_AS_NODE') delete env[key];

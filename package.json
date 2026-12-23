@@ -2,7 +2,7 @@
   "name": "jupyter-notes",
   "displayName": "Jupyter Notes",
   "description": "A sidebar for Markdown notes that live next to your Jupyter notebooks.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "local",
   "private": true,
   "engines": {
@@ -95,6 +95,13 @@
         "command": "jupyterNotes.goToCell",
         "title": "Go to Linked Cell",
         "category": "Jupyter Notes"
+      },
+      {
+        "command": "jupyterNotes.addToNote",
+        "title": "Add to Note",
+        "category": "Jupyter Notes",
+        "icon": "$(note)",
+        "enablement": "workspaceFolderCount != 0"
       }
     ],
     "menus": {
@@ -161,6 +168,17 @@
         {
           "command": "jupyterNotes.goToCell",
           "when": "false"
+        },
+        {
+          "command": "jupyterNotes.addToNote",
+          "when": "activeEditor == workbench.editor.notebook"
+        }
+      ],
+      "notebook/cell/title": [
+        {
+          "command": "jupyterNotes.addToNote",
+          "when": "notebookType == jupyter-notebook",
+          "group": "inline@90"
         }
       ]
     },

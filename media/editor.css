@@ -67,3 +67,12 @@ footer {
 #preview th, #preview td { padding: 4px 10px; border: 1px solid var(--vscode-panel-border); text-align: left; }
 #preview hr { border: 0; border-top: 1px solid var(--vscode-panel-border); }
 #preview .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+#bar #insert { margin-left: auto; padding: 0 7px; font-family: var(--vscode-editor-font-family); }
+#insert:not([hidden]) + #modes { margin-left: 0; }
+#preview .ref {
+  max-width: 100%; padding: 1px 8px; border: 1px solid var(--vscode-panel-border, transparent); border-radius: 5px;
+  background: var(--vscode-textCodeBlock-background); color: var(--vscode-textLink-foreground);
+  font: inherit; font-size: 13px; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+#preview .ref:hover { border-color: var(--vscode-textLink-foreground); }
+#preview .ref.error { border-style: dashed; color: var(--vscode-errorForeground); }

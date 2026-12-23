@@ -1,12 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { renderMarkdown } from './markdown';
+import type { CellRef } from './cellRefs';
+import { renderMarkdown, type LinkLabel } from './markdown';
 import type { NoteDocument, NoteDocuments } from './noteDocuments';
 
-/** What the bar above the note says about its linked cell. */
-export interface LinkLabel { text: string; tip: string; broken: boolean }
+export interface CellHooks {
+  /** What the bar above the note says about the cell its title is linked to. */
+  titleLabel(doc: NoteDocument): LinkLabel | undefined;
+  refLabel(doc: NoteDocument, ref: CellRef): LinkLabel;
+  /** Turns cell numbers typed by hand into lasting references. True if the text changed. */
+  pin(doc: NoteDocument): Promise<boolean>;
+  goToRef(doc: NoteDocument, raw: string): void;
+  /** Asks for a cell and returns a reference to it. */
+  pickRef(doc: NoteDocument): Promise<string | undefined>;
+}
 
-type FromWebview = { type: 'ready' | 'new' | 'link' | 'unlink' | 'go' } | { type: 'preview'; id: number } | { type: 'edit'; id: number; text: string };
+type FromWebview = { type: 'ready' | 'new' | 'link' | 'unlink' | 'go' } | { type: 'preview' | 'pick'; id: number } | { type: 'ref'; id: number; ref: string } | { type: 'edit'; id: number; text: string };
 
 /** The panel under the list that shows one note. */
 export class NoteEditor implements vscode.WebviewViewProvider {
@@ -14,7 +23,7 @@ export class NoteEditor implements vscode.WebviewViewProvider {
   private doc: NoteDocument | undefined;
   private wantsFocus = false;
 
-  constructor(private readonly media: vscode.Uri, private readonly documents: NoteDocuments, private readonly linkLabel: (doc: NoteDocument) => LinkLabel | undefined) {}
+  constructor(private readonly media: vscode.Uri, private readonly documents: NoteDocuments, private readonly hooks: CellHooks) {}
 
   get current(): NoteDocument | undefined {
     return this.doc;
@@ -29,7 +38,7 @@ export class NoteEditor implements vscode.WebviewViewProvider {
       this.documents.saveAll();
       this.view = undefined;
     });
-    view.webview.html = this.html(view.webview);
+    view.webview.html = this.page(view.webview);
   }
 
   show(doc: NoteDocument | undefined, focus = false): void {
@@ -38,10 +47,11 @@ export class NoteEditor implements vscode.WebviewViewProvider {
     this.wantsFocus = focus;
     if (focus) void vscode.commands.executeCommand('jupyterNotes.editor.focus');
     this.render();
+    if (doc && !focus) void this.hooks.pin(doc).then((changed) => { if (changed && doc === this.doc) this.render(); });
   }
 
   /** Sends the current note to the webview again, after a rename or an outside change. */
-  render(): void {
+  render(mode?: 'preview'): void {
     if (!this.view) return;
     const { doc } = this;
     this.view.title = doc ? this.documents.title(doc) : 'Note';
@@ -50,18 +60,20 @@ export class NoteEditor implements vscode.WebviewViewProvider {
       note: doc && {
         id: doc.id,
         text: doc.text,
-        html: renderMarkdown(doc.text),
+        html: this.html(doc),
         file: vscode.workspace.asRelativePath(doc.path),
-        link: this.linkLabel(doc),
+        link: this.hooks.titleLabel(doc),
       },
       focus: this.wantsFocus,
+      mode,
     });
     this.wantsFocus = false;
   }
 
-  /** Updates only the link, so typing is not disturbed when the notebook changes. */
-  renderLink(): void {
-    if (this.doc) void this.view?.webview.postMessage({ type: 'link', id: this.doc.id, link: this.linkLabel(this.doc) });
+  /** Updates only the links, so typing is not disturbed when the notebook changes. */
+  renderLinks(): void {
+    const { doc } = this;
+    if (doc) void this.view?.webview.postMessage({ type: 'links', id: doc.id, link: this.hooks.titleLabel(doc), html: this.html(doc) });
   }
 
   saved(doc: NoteDocument): void {
@@ -75,22 +87,36 @@ export class NoteEditor implements vscode.WebviewViewProvider {
   }
 
   receive(m: FromWebview): void {
+    const { doc } = this;
     if (m.type === 'ready') this.render();
     else if (m.type === 'new') void vscode.commands.executeCommand('jupyterNotes.newNote');
     else if (m.type === 'edit') this.documents.edit(m.id, m.text);
-    else if (m.type === 'preview') {
-      if (this.doc?.id === m.id) void this.view?.webview.postMessage({ type: 'html', id: m.id, html: renderMarkdown(this.doc.text) });
-    } else if (this.doc) {
+    else if (!doc || ('id' in m && m.id !== doc.id)) return;
+    else if (m.type === 'preview') void this.hooks.pin(doc).then(() => { if (doc === this.doc) this.render('preview'); });
+    else if (m.type === 'ref') this.hooks.goToRef(doc, m.ref);
+    else if (m.type === 'pick') void this.pick(doc);
+    else {
       const command = { link: 'jupyterNotes.linkNote', unlink: 'jupyterNotes.unlinkNote', go: 'jupyterNotes.goToCell' }[m.type];
-      void vscode.commands.executeCommand(command, this.doc.path);
+      void vscode.commands.executeCommand(command, doc.path);
     }
+  }
+
+  private async pick(doc: NoteDocument): Promise<void> {
+    const ref = await this.hooks.pickRef(doc);
+    if (doc !== this.doc) return;
+    await vscode.commands.executeCommand('jupyterNotes.editor.focus');
+    void this.view?.webview.postMessage({ type: 'insert', id: doc.id, text: ref });
   }
 
   private get katex(): vscode.Uri {
     return vscode.Uri.joinPath(this.media, '..', 'dist', 'katex');
   }
 
-  private html(webview: vscode.Webview): string {
+  private html(doc: NoteDocument): string {
+    return renderMarkdown(doc.text, (ref) => this.hooks.refLabel(doc, ref));
+  }
+
+  private page(webview: vscode.Webview): string {
     const uri = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.media, file)).toString();
     const katexCss = webview.asWebviewUri(vscode.Uri.joinPath(this.katex, 'katex.min.css')).toString();
     // KaTeX places symbols with inline styles, which is why those are allowed.
@@ -110,6 +136,7 @@ export class NoteEditor implements vscode.WebviewViewProvider {
 <button type="button" id="link">Link to cell</button>
 <button type="button" id="go" hidden></button>
 <button type="button" id="unlink" aria-label="Remove cell link" title="Remove cell link" hidden>×</button>
+<button type="button" id="insert" aria-label="Insert a link to a cell" title="Insert a link to a cell, or type [[" hidden>[[ ]]</button>
 <div id="modes"><button type="button" id="to-preview">Preview</button><button type="button" id="to-edit">Edit</button></div>
 </div>
 <article id="preview" tabindex="0" aria-label="Note preview"></article>

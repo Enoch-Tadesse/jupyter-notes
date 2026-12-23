@@ -8,6 +8,7 @@
   /** @type {number | undefined} */
   let id;
   let editing = false;
+  let lastHtml = '';
   /** @type {{ text: string, tip: string, broken: boolean } | undefined} */
   let link;
 
@@ -20,11 +21,14 @@
     editing = edit;
     text.hidden = !edit;
     preview.hidden = edit;
+    $('insert').hidden = !edit;
     $('to-edit').setAttribute('aria-pressed', String(edit));
     $('to-preview').setAttribute('aria-pressed', String(!edit));
   }
 
   function setHtml(/** @type {string} */ html) {
+    if (html === lastHtml) return; // keeps the scroll position and any selected text
+    lastHtml = html;
     preview.innerHTML = html; // made by markdown-it with raw HTML turned off
     linkTitle();
   }
@@ -32,7 +36,7 @@
   /** Makes the note's opening heading clickable while the note is linked to a cell. */
   function linkTitle() {
     const heading = preview.firstElementChild;
-    if (heading?.tagName !== 'H1') return;
+    if (heading?.tagName !== 'H1' || heading.querySelector('.ref')) return;
     const old = heading.querySelector(':scope > button');
     if (link && !old) {
       const button = document.createElement('button');
@@ -58,7 +62,7 @@
     linkTitle();
   }
 
-  function show(/** @type {{ id: number, text: string, html: string, file: string, link: typeof link } | undefined} */ note, /** @type {boolean} */ focus) {
+  function show(/** @type {{ id: number, text: string, html: string, file: string, link: typeof link } | undefined} */ note, /** @type {boolean} */ focus, /** @type {string | undefined} */ mode) {
     $('empty').hidden = !!note;
     $('editor').hidden = !note;
     const same = note?.id === id;
@@ -79,14 +83,38 @@
     setLink(note.link);
     if (!same) preview.scrollTop = 0;
     // Notes open formatted. A new note opens ready for typing.
-    if (focus || !same) setMode(focus);
+    if (focus || !same || mode) setMode(focus);
     if (focus) text.focus();
   }
 
-  text.addEventListener('input', () => {
+  text.addEventListener('input', (e) => {
     status('Saving…');
     vscode.postMessage({ type: 'edit', id, text: text.value });
+    const before = text.value.slice(0, text.selectionStart);
+    if (/** @type {InputEvent} */ (e).data === '[' && before.endsWith('[[') && !inCode(before)) vscode.postMessage({ type: 'pick', id });
   });
+  /** So that typing np.array([[ in a code block does not ask for a cell. */
+  function inCode(/** @type {string} */ before) {
+    const fences = before.match(/^ *```/gm)?.length ?? 0;
+    const ticks = before.slice(before.lastIndexOf('\n') + 1).match(/`/g)?.length ?? 0;
+    return fences % 2 === 1 || ticks % 2 === 1;
+  }
+
+  $('insert').addEventListener('click', () => vscode.postMessage({ type: 'pick', id }));
+  preview.addEventListener('click', (e) => {
+    const ref = /** @type {HTMLElement} */ (e.target).closest('.ref');
+    if (ref instanceof HTMLElement) vscode.postMessage({ type: 'ref', id, ref: ref.dataset.ref });
+  });
+
+  function insert(/** @type {string | undefined} */ ref) {
+    text.focus();
+    if (!ref) return;
+    const at = text.selectionStart;
+    if (text.value.slice(0, at).endsWith('[[')) text.setSelectionRange(at - 2, text.selectionEnd);
+    // Unlike setting the value, this can be undone, and it fires the input event that saves.
+    document.execCommand('insertText', false, ref);
+  }
+
   $('to-edit').addEventListener('click', () => {
     setMode(true);
     text.focus();
@@ -95,14 +123,13 @@
   $('new').addEventListener('click', () => vscode.postMessage({ type: 'new' }));
   for (const action of ['link', 'unlink', 'go']) $(action).addEventListener('click', () => vscode.postMessage({ type: action }));
   window.addEventListener('message', ({ data }) => {
-    if (data.type === 'show') show(data.note, data.focus);
+    if (data.type === 'show') show(data.note, data.focus, data.mode);
     else if (data.id !== id) return;
     else if (data.type === 'status') status(data.text, data.error);
-    else if (data.type === 'link') setLink(data.link);
-    else if (data.type === 'html') {
+    else if (data.type === 'links') {
       setHtml(data.html);
-      setMode(false);
-    }
+      setLink(data.link);
+    } else if (data.type === 'insert') insert(data.text);
   });
   setMode(editing);
   vscode.postMessage({ type: 'ready' });

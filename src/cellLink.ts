@@ -18,6 +18,11 @@ export function firstLine(source: string): string {
   return (source.split('\n').find((l) => l.trim()) ?? '').trim().slice(0, 100);
 }
 
+/** The part of a cell's first line that fits in a [[reference]], and that cells are compared by. */
+export function labelText(source: string): string {
+  return firstLine(source).replace(/[\[\]\s]+/g, ' ').trim().slice(0, 60).trim();
+}
+
 export function linkTo(cells: CellInfo[], index: number): CellLink {
   const { id, source } = cells[index];
   const text = firstLine(source);
@@ -38,7 +43,8 @@ export function resolveCell(link: CellLink, cells: CellInfo[]): number {
 }
 
 function startingWith(text: string, cells: CellInfo[]): number[] {
-  return cells.flatMap((c, i) => (firstLine(c.source) === text ? [i] : []));
+  const label = labelText(text);
+  return cells.flatMap((c, i) => (labelText(c.source) === label ? [i] : []));
 }
 
 export function parseLink(json: string): CellLink | undefined {
