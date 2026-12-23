@@ -64,6 +64,35 @@ async function suite(root: string): Promise<void> {
 
   await vscode.commands.executeCommand('jupyterNotes.openNote', renamed);
   assert.equal(api.editor.current?.path, renamed);
+  // A linked title jumps to its cell, wherever the cell has moved to.
+  const notebook = await vscode.workspace.openNotebookDocument(uri);
+  const linked = api.editor.current!;
+  api.link(linked, notebook, 40);
+  assert.match(fs.readFileSync(renamed, 'utf8'), /^cell: \{"id":"cell-40",/m);
+  const top = () => vscode.window.activeNotebookEditor?.selection.start;
+  await vscode.commands.executeCommand('jupyterNotes.openNote', renamed);
+  await until('jump to cell', () => top() === 40);
+  await until('cell on screen', () => vscode.window.activeNotebookEditor!.visibleRanges.some((r) => r.start <= 40 && 40 < r.end));
+  assert.equal(vscode.window.tabGroups.all.flatMap((g) => g.tabs).length, 1);
+  assert.equal(api.linkLabel(linked)?.text, 'Cell 41');
+
+  const change = async (...edits: vscode.NotebookEdit[]) => {
+    const edit = new vscode.WorkspaceEdit();
+    edit.set(uri, edits);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+  };
+  const cell = (code: string) => new vscode.NotebookCellData(vscode.NotebookCellKind.Code, code, 'python');
+  await change(vscode.NotebookEdit.insertCells(0, [cell('new'), cell('newer')]));
+  await vscode.commands.executeCommand('jupyterNotes.openNote', renamed);
+  await until('jump after insert', () => top() === 42);
+  assert.equal(api.linkLabel(linked)?.text, 'Cell 43');
+
+  await change(vscode.NotebookEdit.deleteCells(new vscode.NotebookRange(42, 43)));
+  assert.equal(api.linkLabel(linked)?.broken, true);
+  await vscode.commands.executeCommand('jupyterNotes.unlinkNote', renamed);
+  assert.equal(api.linkLabel(linked), undefined);
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+
   await api.remove(renamed, false); // no trash: the test folder is in /tmp, which has none
   assert.equal(api.editor.current, undefined);
   assert.deepEqual(fs.readdirSync(notes), ['loose.md']);

@@ -1,7 +1,8 @@
 // The notes that have been opened, their unsaved text, and autosave. No VS Code imports.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { freePath, readIfExists, slugify, splitNote, titleOf, withTitle, writeAtomic } from './noteFiles';
+import type { CellLink } from './cellLink';
+import { freePath, readIfExists, slugify, splitNote, titleOf, withCell, withTitle, writeAtomic } from './noteFiles';
 
 export interface NoteDocument {
   /** Stays the same when the note is renamed. */
@@ -101,6 +102,13 @@ export class NoteDocuments {
       fs.renameSync(doc.path, target);
       doc.path = target;
     }
+  }
+
+  /** Links the note to a cell of a notebook, or removes the link. */
+  setCell(doc: NoteDocument, notebook: string, cell: CellLink | undefined): boolean {
+    doc.header = withCell(doc.header, notebook, cell);
+    doc.dirty = true;
+    return this.save(doc);
   }
 
   /** Forgets a document. Unsaved text is dropped, so save first if it matters. */

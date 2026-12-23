@@ -9,7 +9,9 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'jnotes-vscode-'));
 const workspace = path.join(temp, 'workspace');
 fs.mkdirSync(path.join(workspace, 'sub'), { recursive: true });
 fs.writeFileSync(path.join(workspace, 'sub', 'demo.ipynb'), JSON.stringify({
-  cells: [{ cell_type: 'code', id: 'a1b2c3', execution_count: null, metadata: {}, outputs: [], source: ['x = 1'] }],
+  cells: Array.from({ length: 60 }, (_, i) => ({
+    cell_type: 'code', id: `cell-${i}`, execution_count: null, metadata: {}, outputs: [], source: [`x${i} = ${i}`],
+  })),
   metadata: {}, nbformat: 4, nbformat_minor: 5,
 }));
 

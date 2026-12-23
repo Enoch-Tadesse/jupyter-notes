@@ -3,8 +3,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { linkTo, parseLink, resolveCell } from '../src/cellLink';
+import { renderMarkdown } from '../src/markdown';
 import { NoteDocuments } from '../src/noteDocuments';
-import { createNote, freePath, listNotes, notebookOf, NOTES_DIR, slugify, splitNote, titleOf, withTitle } from '../src/noteFiles';
+import { cellOf, createNote, freePath, listNotes, notebookOf, NOTES_DIR, slugify, splitNote, titleOf, withCell, withTitle } from '../src/noteFiles';
 
 let dir: string;
 let log: string[];
@@ -156,4 +158,62 @@ test('edits to a closed note are ignored, so a deleted note stays deleted', asyn
   docs.edit(doc.id, 'y');
   await sleep(60);
   assert.equal(fs.existsSync(file), false);
+});
+
+const cells = (...list: string[]) => list.map((s) => {
+  const [id, source] = s.split('|');
+  return { id: id || undefined, source };
+});
+
+test('a link follows its cell through inserts, moves and edits', () => {
+  const link = linkTo(cells('a|x = 1', 'b|# Setup\ny = 2'), 1);
+  assert.deepEqual(link, { id: 'b', text: '# Setup' });
+  assert.equal(resolveCell(link, cells('n|new', 'a|x = 1', 'm|', 'b|y = 3')), 3);
+});
+
+test('a link to a deleted cell is broken, never a wrong jump', () => {
+  const link = linkTo(cells('a|x = 1', 'b|y = 2'), 1);
+  assert.equal(resolveCell(link, cells('a|x = 1', 'c|z = 3')), -1);
+  assert.equal(resolveCell(link, cells('a|x = 1', 'c|y = 2')), 1, 'cut and pasted back under a new id');
+  assert.equal(resolveCell(link, cells('c|y = 2', 'd|y = 2')), -1, 'two candidates');
+  assert.equal(resolveCell(linkTo(cells('b|'), 0), cells('c|')), -1, 'empty cells all look alike');
+});
+
+test('older notebooks without cell ids match on text', () => {
+  const link = linkTo(cells('|a', '|plot()', '|b', '|plot()'), 3);
+  assert.deepEqual(link, { nth: 1, text: 'plot()' });
+  assert.equal(resolveCell(link, cells('|new', '|a', '|plot()', '|b', '|plot()')), 4);
+  assert.equal(resolveCell(link, cells('|a', '|b')), -1);
+});
+
+test('the link is stored in the header and leaves other lines alone', () => {
+  const cell = { id: 'b', text: 'say "hi": # x' };
+  const header = withCell('---\r\nnotebook: a.ipynb\r\ntags: x\r\n---\r\n', 'sub/b.ipynb', cell);
+  assert.deepEqual(cellOf(header), cell);
+  assert.equal(notebookOf(header), 'sub/b.ipynb');
+  assert.match(header, /\r\ntags: x\r\n---\r\n$/);
+  assert.equal(splitNote(header + '# T').body, '# T');
+  assert.equal(withCell(header, 'a.ipynb', undefined), '---\r\nnotebook: a.ipynb\r\ntags: x\r\n---\r\n');
+  assert.equal(withCell('', 'a.ipynb', undefined), '---\nnotebook: a.ipynb\n---\n');
+  assert.equal(withCell('---\nnotebook: a.ipynb\n---', 'a.ipynb', undefined), '---\nnotebook: a.ipynb\n---\n');
+  assert.equal(parseLink('{broken'), undefined);
+});
+
+test('linking keeps the text of the note, and unlinking restores the file', () => {
+  const file = createNote(dir, 'A', 'n.ipynb');
+  const before = read(file);
+  const doc = docs.open(file);
+  docs.setCell(doc, 'n.ipynb', { id: 'b', text: 'y' });
+  assert.equal(listNotes(dir)[0].linked, true);
+  assert.equal(doc.text, '# A\n\n');
+  docs.setCell(doc, 'n.ipynb', undefined);
+  assert.equal(read(file), before);
+});
+
+test('preview formats Markdown and math, and never runs HTML from a note', () => {
+  const html = renderMarkdown('# T\n\n**b** `c`\n\n- x\n\n```\ncode\n```\n\n$\\sigma^2$\n\n$$x\' = x$$');
+  for (const part of ['<h1>T</h1>', '<strong>b</strong>', '<code>c</code>', '<li>x</li>', '<pre><code>code', 'class="katex"', 'katex-display']) assert.ok(html.includes(part), part);
+  const unsafe = renderMarkdown('<img src=x onerror=alert(1)>\n\n[a](javascript:alert(1))');
+  assert.ok(!unsafe.includes('<img') && !unsafe.includes('href="javascript'));
+  assert.doesNotThrow(() => renderMarkdown('$\\broken{$'));
 });

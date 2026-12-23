@@ -1,8 +1,10 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { NoteDocuments } from './noteDocuments';
-import { NoteEditor } from './noteEditor';
-import { createNote, NOTES_DIR } from './noteFiles';
+import { linkTo, resolveCell } from './cellLink';
+import { NoteDocuments, type NoteDocument } from './noteDocuments';
+import { activeNotebook, cellsOf, openedNotebook, pickCell, revealCell } from './notebooks';
+import { NoteEditor, type LinkLabel } from './noteEditor';
+import { cellOf, createNote, notebookOf, NOTES_DIR } from './noteFiles';
 import { NotesTree, type Node } from './notesTree';
 
 const LAST_NOTE = 'lastNote';
@@ -31,7 +33,7 @@ export function activate(context: vscode.ExtensionContext) {
       );
     },
   }));
-  const editor = new NoteEditor(vscode.Uri.joinPath(context.extensionUri, 'media'), docs);
+  const editor = new NoteEditor(vscode.Uri.joinPath(context.extensionUri, 'media'), docs, linkLabel);
   const list = vscode.window.createTreeView('jupyterNotes.list', { treeDataProvider: tree });
 
   function open(file: string, focus = false): void {
@@ -52,9 +54,69 @@ export function activate(context: vscode.ExtensionContext) {
   }
 
   /** A command gets its note from the clicked row, or from the selection when run by key. */
-  function target(node: Node | undefined): string | undefined {
+  function target(node: Node | string | undefined): string | undefined {
+    if (typeof node === 'string') return node; // from the note panel
     const picked = node ?? list.selection[0];
     return picked?.kind === 'note' ? picked.info.path : undefined;
+  }
+
+  /** Clicking a title opens the note and, if it is linked, scrolls the notebook to its cell. */
+  async function openAndGo(file: string): Promise<void> {
+    open(file);
+    if (editor.current?.path === file && cellOf(editor.current.header)) await goToCell(file);
+  }
+
+  let latestJump = 0;
+  async function goToCell(file: string): Promise<void> {
+    const jump = ++latestJump;
+    const doc = docs.open(file);
+    const link = cellOf(doc.header);
+    const uri = notebookUri(doc);
+    if (!link || !uri) return;
+    let notebook: vscode.NotebookDocument;
+    try {
+      notebook = await vscode.workspace.openNotebookDocument(uri);
+    } catch {
+      void vscode.window.showWarningMessage(`Could not open ${notebookOf(doc.header)}. It may have been moved or renamed.`);
+      return;
+    }
+    if (jump !== latestJump) return; // another title was clicked meanwhile
+    const index = resolveCell(link, cellsOf(notebook));
+    if (index >= 0) return revealCell(notebook, index);
+    const again = await vscode.window.showWarningMessage(`The linked cell is no longer in ${notebookOf(doc.header)}.`, 'Link to Another Cell');
+    if (again) await linkNote(doc.path);
+  }
+
+  async function linkNote(node?: Node | string): Promise<void> {
+    const file = target(node);
+    if (!file) return;
+    const doc = docs.open(file);
+    const uri = notebookUri(doc);
+    let notebook: vscode.NotebookDocument | undefined;
+    if (uri) notebook = await vscode.workspace.openNotebookDocument(uri).then((n) => n, () => undefined);
+    // The note has no notebook, or its notebook is gone: take the one being looked at.
+    notebook ??= activeNotebook()?.notebook;
+    if (!notebook) {
+      void vscode.window.showInformationMessage('Open the notebook you want to link to, then try again.');
+      return;
+    }
+    const index = await pickCell(notebook, cellOf(doc.header));
+    if (index !== undefined) link(doc, notebook, index);
+  }
+
+  function link(doc: NoteDocument, notebook: vscode.NotebookDocument, index: number): void {
+    const relative = path.relative(folderOf(doc), notebook.uri.fsPath).split(path.sep).join('/');
+    docs.setCell(doc, relative, linkTo(cellsOf(notebook), index));
+    if (doc === editor.current) editor.renderLink();
+  }
+
+  function unlinkNote(node?: Node | string): void {
+    const file = target(node);
+    if (!file) return;
+    const doc = docs.open(file);
+    const notebook = notebookOf(doc.header);
+    if (notebook) docs.setCell(doc, notebook, undefined);
+    if (doc === editor.current) editor.renderLink();
   }
 
   async function newNote(): Promise<void> {
@@ -136,6 +198,12 @@ export function activate(context: vscode.ExtensionContext) {
       tree.refresh();
     }, 150);
   }
+  let linkTimer: NodeJS.Timeout | undefined;
+  function linksSoon(): void {
+    clearTimeout(linkTimer);
+    linkTimer = setTimeout(() => editor.renderLink(), 200);
+  }
+
   let watchers: vscode.Disposable[] = [];
   function watch(): void {
     watchers.forEach((w) => w.dispose());
@@ -151,13 +219,20 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     list,
-    { dispose: () => { clearTimeout(syncTimer); watchers.forEach((w) => w.dispose()); } },
+    { dispose: () => { clearTimeout(syncTimer); clearTimeout(linkTimer); watchers.forEach((w) => w.dispose()); } },
     vscode.workspace.onDidChangeWorkspaceFolders(() => { watch(); tree.refresh(); }),
     list.onDidChangeVisibility((e) => { if (e.visible && editor.current) select(editor.current.path); }),
     // Keeping the webview alive keeps undo history and the cursor when switching sidebars.
     vscode.window.registerWebviewViewProvider('jupyterNotes.editor', editor, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand('jupyterNotes.newNote', newNote),
-    vscode.commands.registerCommand('jupyterNotes.openNote', (file: string) => open(file)),
+    vscode.commands.registerCommand('jupyterNotes.openNote', openAndGo),
+    vscode.commands.registerCommand('jupyterNotes.goToCell', goToCell),
+    vscode.commands.registerCommand('jupyterNotes.linkNote', linkNote),
+    vscode.commands.registerCommand('jupyterNotes.unlinkNote', unlinkNote),
+    // Cell numbers shift as the notebook is opened and edited.
+    vscode.workspace.onDidOpenNotebookDocument(linksSoon),
+    vscode.workspace.onDidCloseNotebookDocument(linksSoon),
+    vscode.workspace.onDidChangeNotebookDocument((e) => { if (e.contentChanges.length) linksSoon(); }),
     vscode.commands.registerCommand('jupyterNotes.renameNote', renameNote),
     vscode.commands.registerCommand('jupyterNotes.deleteNote', deleteNote),
   );
@@ -166,7 +241,7 @@ export function activate(context: vscode.ExtensionContext) {
   if (last && tree.find(last)) open(last);
 
   // Used by test/vscode/suite.ts, which cannot answer input boxes and dialogs.
-  return { docs, editor, tree, create, rename, remove };
+  return { docs, editor, tree, create, rename, remove, link, linkLabel };
 }
 
 export function deactivate(): void {
@@ -178,12 +253,34 @@ export type TestApi = ReturnType<typeof activate>;
 function whereToCreate(): { folder: string; notebook: string | undefined } | undefined {
   const folders = vscode.workspace.workspaceFolders?.filter((f) => f.uri.scheme === 'file');
   if (!folders?.length) return undefined;
-  const editors = [vscode.window.activeNotebookEditor, ...vscode.window.visibleNotebookEditors];
-  const uri = editors.find((e) => e?.notebook.notebookType === 'jupyter-notebook' && e.notebook.uri.scheme === 'file')?.notebook.uri;
+  const uri = activeNotebook()?.notebook.uri;
   const folder = uri && vscode.workspace.getWorkspaceFolder(uri);
   if (!uri || !folder) return { folder: folders[0].uri.fsPath, notebook: undefined };
   const notebook = path.relative(folder.uri.fsPath, uri.fsPath).split(path.sep).join('/');
   return { folder: folder.uri.fsPath, notebook };
+}
+
+/** The workspace folder a note belongs to: the parent of its .jupyter-notes folder. */
+function folderOf(doc: NoteDocument): string {
+  return path.dirname(path.dirname(doc.path));
+}
+
+function notebookUri(doc: NoteDocument): vscode.Uri | undefined {
+  const notebook = notebookOf(doc.header);
+  return notebook ? vscode.Uri.file(path.join(folderOf(doc), notebook)) : undefined;
+}
+
+function linkLabel(doc: NoteDocument): LinkLabel | undefined {
+  const link = cellOf(doc.header);
+  const uri = notebookUri(doc);
+  if (!link || !uri) return undefined;
+  const notebook = openedNotebook(uri);
+  // The number is only known while the notebook is open.
+  if (!notebook) return { text: 'Go to cell', tip: link.text, broken: false };
+  const index = resolveCell(link, cellsOf(notebook));
+  return index < 0
+    ? { text: 'Cell not found', tip: link.text, broken: true }
+    : { text: `Cell ${index + 1}`, tip: `Go to: ${link.text}`, broken: false };
 }
 
 async function askTitle(prompt: string, value: string): Promise<string | undefined> {

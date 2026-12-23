@@ -1,6 +1,7 @@
 // Reading, naming and listing note files. No VS Code imports, so it can be tested on its own.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { parseLink, type CellLink } from './cellLink';
 
 export const NOTES_DIR = '.jupyter-notes';
 
@@ -9,6 +10,7 @@ export interface NoteInfo {
   title: string;
   /** Notebook path relative to the workspace folder, or undefined. */
   notebook: string | undefined;
+  linked: boolean;
   mtime: number;
 }
 
@@ -28,6 +30,19 @@ export function splitNote(raw: string): NoteContent {
 export function notebookOf(header: string): string | undefined {
   const value = /^notebook:[ \t]*(.*?)[ \t]*\r?$/m.exec(header)?.[1];
   return value || undefined;
+}
+
+export function cellOf(header: string): CellLink | undefined {
+  const value = /^cell:[ \t]*(.*?)[ \t]*\r?$/m.exec(header)?.[1];
+  return value ? parseLink(value) : undefined;
+}
+
+/** The header with its notebook and cell lines replaced. Any other lines are kept. */
+export function withCell(header: string, notebook: string, cell: CellLink | undefined): string {
+  const eol = header.includes('\r\n') ? '\r\n' : '\n';
+  const others = header.split(/\r?\n/).filter((l) => l && l !== '---' && !/^(notebook|cell):/.test(l));
+  const lines = [`notebook: ${notebook}`, ...(cell ? [`cell: ${JSON.stringify(cell)}`] : []), ...others];
+  return ['---', ...lines, '---', ''].join(eol);
 }
 
 const HEADING = /^(\s*#[ \t]+)(\S.*?)[ \t]*(?=\r?\n|$)/;
@@ -99,7 +114,7 @@ export function listNotes(workspaceDir: string): NoteInfo[] {
     const file = path.join(dir, name);
     try {
       const { header, body } = splitNote(fs.readFileSync(file, 'utf8'));
-      notes.push({ path: file, title: titleOf(body, file), notebook: notebookOf(header), mtime: fs.statSync(file).mtimeMs });
+      notes.push({ path: file, title: titleOf(body, file), notebook: notebookOf(header), linked: !!cellOf(header), mtime: fs.statSync(file).mtimeMs });
     } catch {
       // Removed since the directory was read, or not a readable file.
     }
