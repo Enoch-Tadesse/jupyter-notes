@@ -8,15 +8,7 @@ I made it to keep study notes out of my notebooks while still being able to jump
 
 ## Install
 
-You need VS Code 1.100 or newer and Node.js 20 or newer.
-
-```sh
-npm install
-npx vsce package --skip-license -o jupyter-notes.vsix
-code --install-extension jupyter-notes.vsix
-```
-
-Then run "Developer: Reload Window" in VS Code.
+In VS Code, open the Extensions view, search for "Jupyter Notes" and press Install. You need VS Code 1.100 or newer.
 
 ## Notes
 
@@ -86,3 +78,15 @@ npm run check        # types
 npm test             # unit tests
 npm run test:vscode  # opens VS Code with a temporary profile and tests in there
 ```
+
+To build and install it from source, you need Node.js 20 or newer:
+
+```sh
+npm install
+npx vsce package -o jupyter-notes.vsix
+code --install-extension jupyter-notes.vsix
+```
+
+## License
+
+[MIT](LICENSE). Jupyter Notes is an independent project and is not affiliated with Project Jupyter.

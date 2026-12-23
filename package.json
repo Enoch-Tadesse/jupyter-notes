@@ -2,9 +2,10 @@
   "name": "jupyter-notes",
   "displayName": "Jupyter Notes",
   "description": "A sidebar for Markdown notes that live next to your Jupyter notebooks.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "local",
-  "private": true,
+  "license": "MIT",
+  "icon": "media/icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/Enoch-Tadesse/jupyter-notes.git"
@@ -14,6 +15,13 @@
   },
   "categories": [
     "Notebooks"
+  ],
+  "keywords": [
+    "jupyter",
+    "notebook",
+    "notes",
+    "markdown",
+    "study notes"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [],

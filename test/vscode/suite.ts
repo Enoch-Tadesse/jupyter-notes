@@ -39,7 +39,7 @@ export async function run(): Promise<void> {
 
 async function suite(root: string): Promise<void> {
   const notes = path.join(root, '.jupyter-notes');
-  const api = (await vscode.extensions.getExtension<TestApi>('local.jupyter-notes')!.activate());
+  const api = (await vscode.extensions.all.find((e): e is vscode.Extension<TestApi> => e.id.endsWith('.jupyter-notes'))!.activate());
   const groups = () => (api.tree.getChildren() as { label: string; notes: { info: { title: string } }[] }[]).map((g) => [g.label, g.notes.map((n) => n.info.title)]);
 
   await vscode.commands.executeCommand('workbench.view.extension.jupyterNotes');

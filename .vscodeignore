@@ -4,3 +4,6 @@
 !media/**
 !package.json
 !README.md
+!CHANGELOG.md
+!LICENSE
+!dist/THIRD-PARTY-NOTICES.txt
