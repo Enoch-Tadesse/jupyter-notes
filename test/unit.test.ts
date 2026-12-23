@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { linkTo, parseLink, resolveCell } from '../src/cellLink';
-import { appendRef, displayLabel, formatRef, parseRef, pinRefs } from '../src/cellRefs';
+import { appendRef, displayLabel, formatRef, parseRef, pinRefs, retargetRefs } from '../src/cellRefs';
 import { renderMarkdown as render } from '../src/markdown';
 import { notesAt, readingCell } from '../src/section';
 import { NoteDocuments } from '../src/noteDocuments';
@@ -215,7 +215,7 @@ test('linking keeps the text of the note, and unlinking restores the file', () =
 
 test('preview formats Markdown and math, and never runs HTML from a note', () => {
   const html = renderMarkdown('# T\n\n**b** `c`\n\n- x\n\n```\ncode\n```\n\n$\\sigma^2$\n\n$$x\' = x$$');
-  for (const part of ['<h1>T</h1>', '<strong>b</strong>', '<code>c</code>', '<li>x</li>', '<pre><code>code', 'class="katex"', 'katex-display']) assert.ok(html.includes(part), part);
+  for (const part of ['<h1 data-line="0">T</h1>', '<strong>b</strong>', '<code>c</code>', '<li data-line="4">x</li>', '<code data-line="6">code', 'class="katex"', 'katex-display']) assert.ok(html.includes(part), part);
   const unsafe = renderMarkdown('<img src=x onerror=alert(1)>\n\n[a](javascript:alert(1))');
   assert.ok(!unsafe.includes('<img') && !unsafe.includes('href="javascript'));
   assert.doesNotThrow(() => renderMarkdown('$\\broken{$'));
@@ -251,7 +251,7 @@ test('references render as escaped buttons, also in tables, but not in code', ()
   const html = renderMarkdown('[[#a1 # ---- Paths ----]] `[[#a1 x]]`\n\n|a|\n|-|\n|[[#b2 <b>"y"]]|');
   assert.ok(html.includes('data-ref="[[#a1 # ---- Paths ----]]"') && html.includes('>Paths</button>'), html);
   assert.ok(html.includes('<code>[[#a1 x]]</code>'));
-  assert.ok(html.includes('<td><button') && html.includes('&lt;b&gt;&quot;y&quot;</button>') && !html.includes('<b>'));
+  assert.ok(/<td[^>]*><button/.test(html) && html.includes('&lt;b&gt;&quot;y&quot;</button>') && !html.includes('<b>'));
   assert.equal(renderMarkdown('$[[cell:1]]$').includes('data-ref'), false);
 });
 
@@ -280,4 +280,19 @@ test('a note stays until the next linked cell is reached', () => {
   const notes = [{ path: 'b', index: 27 }, { path: 'a', index: 22 }, { path: 'c', index: 27 }, { path: 'gone', index: -1 }];
   const at = (cell: number) => notesAt(notes, cell).map((n) => n.path);
   assert.deepEqual([at(21), at(22), at(26), at(27), at(50)], [[], ['a'], ['a'], ['b', 'c'], ['b', 'c']]);
+});
+
+test('a renamed notebook is followed in the header and the text, not in code', () => {
+  const rename = (n: string) => (n === 'a.ipynb' ? 'sub/b #2.ipynb' : undefined);
+  assert.equal(
+    retargetRefs('[[a.ipynb#c1 x]] [[a.ipynb#cell:3]] [[#c1 x]] [[z.ipynb#c1 x]] `[[a.ipynb#c1 x]]`', rename),
+    '[[sub/b %232.ipynb#c1 x]] [[sub/b %232.ipynb#cell:3]] [[#c1 x]] [[z.ipynb#c1 x]] `[[a.ipynb#c1 x]]`',
+  );
+  const file = createNote(dir, 'A', 'a.ipynb');
+  const doc = docs.open(file);
+  docs.setCell(doc, 'a.ipynb', { id: 'c1', text: 'x' });
+  docs.edit(doc.id, '# A\n[[a.ipynb#c1 x]]');
+  assert.equal(docs.renameNotebook(doc, rename), true);
+  assert.equal(read(file), '---\nnotebook: sub/b #2.ipynb\ncell: {"id":"c1","text":"x"}\n---\n# A\n[[sub/b %232.ipynb#c1 x]]');
+  assert.equal(docs.renameNotebook(doc, rename), false);
 });

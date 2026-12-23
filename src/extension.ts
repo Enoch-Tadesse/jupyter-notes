@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { linkTo, resolveCell, type CellInfo } from './cellLink';
@@ -7,7 +8,7 @@ import { Follower, setFollowing } from './follower';
 import { NoteDocuments, type NoteDocument } from './noteDocuments';
 import { activeNotebook, cellsOf, openedNotebook, pickCell, revealCell } from './notebooks';
 import { NoteEditor } from './noteEditor';
-import { cellOf, createNote, notebookOf, NOTES_DIR } from './noteFiles';
+import { cellOf, createNote, listNotes, notebookOf, NOTES_DIR, type NoteInfo } from './noteFiles';
 import { NotesTree, type Node } from './notesTree';
 
 const LAST_NOTE = 'lastNote';
@@ -40,8 +41,7 @@ export function activate(context: vscode.ExtensionContext) {
   const list = vscode.window.createTreeView('jupyterNotes.list', { treeDataProvider: tree });
 
   const follower = new Follower({
-    notesOf: (notebook) => tree.notes().filter((n) =>
-      n.cell && n.notebook && path.join(path.dirname(path.dirname(n.path)), n.notebook) === notebook.uri.fsPath),
+    notesOf: (notebook) => tree.notes().filter((n) => n.cell && notebookPath(n) === notebook.uri.fsPath),
     currentPath: () => editor.current?.path,
     canSwitch: () => editor.canSwitch,
     open: (file) => open(file),
@@ -72,7 +72,15 @@ export function activate(context: vscode.ExtensionContext) {
   }
 
   /** Clicking a title opens the note and, if it is linked, scrolls the notebook to its cell. */
+  let lastClick = { file: '', at: 0 };
   async function openAndGo(file: string): Promise<void> {
+    // The list has no double-click event. It runs this command for each of the two clicks.
+    const double = lastClick.file === file && Date.now() - lastClick.at < 400;
+    lastClick = { file: double ? '' : file, at: Date.now() };
+    if (double) {
+      latestJump++; // the first click's jump would take the focus from the rename box
+      return renameNote(file);
+    }
     open(file);
     if (editor.current?.path === file && cellOf(editor.current.header)) await goToCell(file);
   }
@@ -103,7 +111,7 @@ export function activate(context: vscode.ExtensionContext) {
     const notebook = await openNotebook(notebookUri(doc, name));
     if (current !== latestJump) return undefined; // another link was clicked meanwhile
     if (!notebook) {
-      void vscode.window.showWarningMessage(`Could not open ${name}. It may have been moved or renamed.`);
+      void findNotebook(doc, name);
       return undefined;
     }
     const index = find(cellsOf(notebook));
@@ -112,6 +120,35 @@ export function activate(context: vscode.ExtensionContext) {
     await revealCell(notebook, index);
     follower.pause();
     return undefined;
+  }
+
+  /** For a notebook that was renamed outside VS Code, where nothing tells us its new name. */
+  async function findNotebook(doc: NoteDocument, name: string): Promise<void> {
+    const find = await vscode.window.showWarningMessage(`Could not find ${name}. If it was renamed or moved, choose it to repair its notes.`, 'Choose Notebook...');
+    if (!find) return;
+    const [uri] = (await vscode.window.showOpenDialog({
+      defaultUri: vscode.Uri.file(folderOf(doc)),
+      filters: { 'Jupyter notebooks': ['ipynb'] },
+      openLabel: 'Use This Notebook',
+    })) ?? [];
+    if (uri) notebookMoved(notebookUri(doc, name).fsPath, uri.fsPath);
+  }
+
+  /** Updates every note that mentions a notebook, or a folder of notebooks, that has moved. */
+  function notebookMoved(from: string, to: string): void {
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      const root = folder.uri.fsPath;
+      const rename = (name: string): string | undefined => {
+        const old = path.join(root, name);
+        if (old !== from && !old.startsWith(from + path.sep)) return undefined;
+        return path.relative(root, to + old.slice(from.length)).split(path.sep).join('/');
+      };
+      for (const { path: file } of listNotes(root)) {
+        const doc = docs.open(file);
+        if (docs.renameNotebook(doc, rename) && doc === editor.current) editor.render();
+      }
+    }
+    tree.refresh();
   }
 
   async function pin(doc: NoteDocument): Promise<boolean> {
@@ -149,14 +186,44 @@ export function activate(context: vscode.ExtensionContext) {
     return picked && refTo(doc, picked.notebook, picked.index);
   }
 
+  /**
+   * The note to add a cell to. Scrolling can have changed the open note, so this asks,
+   * unless the note is being edited or is the only one.
+   */
+  async function noteFor(notebook: vscode.NotebookDocument): Promise<string | undefined> {
+    const current = editor.current?.path;
+    const notes = tree.notes();
+    if (current && (editor.isEditing || notes.length === 1)) return current;
+    if (notes.length) {
+      const rank = (n: NoteInfo) => (n.path === current ? 0 : notebookPath(n) === notebook.uri.fsPath ? 1 : 2);
+      const picked = await vscode.window.showQuickPick(
+        [
+          ...[...notes].sort((a, b) => rank(a) - rank(b)).map((n) => ({
+            label: `$(note) ${n.title}`,
+            description: [n.notebook, n.path === current && 'open now'].filter(Boolean).join(', '),
+            file: n.path,
+          })),
+          { label: '$(add) New Note...', description: '', file: undefined },
+        ],
+        { title: 'Add the cell to which note?', placeHolder: 'Press Enter for the first one, or type a title' },
+      );
+      if (!picked) return undefined;
+      if (picked.file) return picked.file;
+    }
+    const before = editor.current;
+    await newNote();
+    return editor.current === before ? undefined : editor.current?.path;
+  }
+
   /** The button on a notebook cell: adds a link to that cell at the end of the open note. */
   async function addToNote(cell?: vscode.NotebookCell): Promise<void> {
     const active = activeNotebook();
     const target = cell?.notebook ? cell : active?.notebook.cellAt(active.selection.start);
     if (!target) return;
-    if (!editor.current) await newNote();
-    const doc = editor.current;
-    if (!doc) return;
+    const file = await noteFor(target.notebook);
+    if (!file) return;
+    if (editor.current?.path !== file) open(file);
+    const doc = docs.open(file);
     docs.edit(doc.id, appendRef(doc.text, refTo(doc, target.notebook, target.index)));
     if (!docs.save(doc)) return;
     editor.render();
@@ -210,10 +277,11 @@ export function activate(context: vscode.ExtensionContext) {
     }
   }
 
-  async function renameNote(node?: Node): Promise<void> {
+  /** `newTitle` comes from the note panel. Menus pass the selected rows there instead. */
+  async function renameNote(node?: Node | string, newTitle?: unknown): Promise<void> {
     const file = target(node);
     if (!file) return;
-    const title = await askTitle('Rename note', docs.title(docs.open(file)));
+    const title = typeof newTitle === 'string' ? newTitle.trim() : await askTitle('Rename note', docs.title(docs.open(file)));
     if (title) rename(file, title);
   }
 
@@ -296,6 +364,7 @@ export function activate(context: vscode.ExtensionContext) {
     follower,
     { dispose: () => { clearTimeout(syncTimer); clearTimeout(linkTimer); watchers.forEach((w) => w.dispose()); } },
     vscode.workspace.onDidChangeWorkspaceFolders(() => { watch(); tree.refresh(); }),
+    vscode.workspace.onDidRenameFiles((e) => e.files.forEach((f) => notebookMoved(f.oldUri.fsPath, f.newUri.fsPath))),
     list.onDidChangeVisibility((e) => { if (e.visible && editor.current) select(editor.current.path); }),
     // Keeping the webview alive keeps undo history and the cursor when switching sidebars.
     vscode.window.registerWebviewViewProvider('jupyterNotes.editor', editor, { webviewOptions: { retainContextWhenHidden: true } }),
@@ -343,6 +412,10 @@ function folderOf(doc: NoteDocument): string {
   return path.dirname(path.dirname(doc.path));
 }
 
+function notebookPath(note: NoteInfo): string | undefined {
+  return note.notebook && path.join(path.dirname(path.dirname(note.path)), note.notebook);
+}
+
 function notebookUri(doc: NoteDocument, name: string): vscode.Uri {
   return vscode.Uri.file(path.join(folderOf(doc), name));
 }
@@ -351,8 +424,9 @@ function relativeTo(doc: NoteDocument, notebook: vscode.NotebookDocument): strin
   return path.relative(folderOf(doc), notebook.uri.fsPath).split(path.sep).join('/');
 }
 
-/** Loads a notebook without showing it. */
+/** Loads a notebook without showing it. Undefined if there is no such file, even if a tab still shows the old one. */
 async function openNotebook(uri: vscode.Uri): Promise<vscode.NotebookDocument | undefined> {
+  if (!existsSync(uri.fsPath)) return undefined;
   try {
     return await vscode.workspace.openNotebookDocument(uri);
   } catch {

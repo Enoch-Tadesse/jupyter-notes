@@ -17,7 +17,7 @@ export interface CellHooks {
   ready(): void;
 }
 
-type FromWebview = { type: 'ready' | 'new' | 'link' | 'unlink' | 'go' } | { type: 'preview' | 'pick'; id: number } | { type: 'ref'; id: number; ref: string } | { type: 'mode'; editing: boolean } | { type: 'edit'; id: number; text: string };
+type FromWebview = { type: 'ready' | 'new' | 'link' | 'unlink' | 'go' } | { type: 'preview' | 'pick'; id: number } | { type: 'ref'; id: number; ref: string } | { type: 'mode'; editing: boolean } | { type: 'rename'; id: number; title: string } | { type: 'edit'; id: number; text: string };
 
 /** The panel under the list that shows one note. */
 export class NoteEditor implements vscode.WebviewViewProvider {
@@ -35,6 +35,10 @@ export class NoteEditor implements vscode.WebviewViewProvider {
   /** True when the panel is on screen and showing a preview, so another note can take its place. */
   get canSwitch(): boolean {
     return !!this.view?.visible && !this.editing;
+  }
+
+  get isEditing(): boolean {
+    return this.editing;
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {
@@ -71,6 +75,7 @@ export class NoteEditor implements vscode.WebviewViewProvider {
       note: doc && {
         id: doc.id,
         text: doc.text,
+        title: this.documents.title(doc),
         html: this.html(doc),
         file: vscode.workspace.asRelativePath(doc.path),
         link: this.hooks.titleLabel(doc),
@@ -108,6 +113,7 @@ export class NoteEditor implements vscode.WebviewViewProvider {
     else if (!doc || ('id' in m && m.id !== doc.id)) return;
     else if (m.type === 'preview') void this.hooks.pin(doc).then(() => { if (doc === this.doc) this.render('preview'); });
     else if (m.type === 'ref') this.hooks.goToRef(doc, m.ref);
+    else if (m.type === 'rename') void vscode.commands.executeCommand('jupyterNotes.renameNote', doc.path, m.title);
     else if (m.type === 'pick') void this.pick(doc);
     else {
       const command = { link: 'jupyterNotes.linkNote', unlink: 'jupyterNotes.unlinkNote', go: 'jupyterNotes.goToCell' }[m.type];
@@ -151,7 +157,7 @@ export class NoteEditor implements vscode.WebviewViewProvider {
 <button type="button" id="go" hidden></button>
 <button type="button" id="unlink" aria-label="Remove cell link" title="Remove cell link" hidden>×</button>
 <button type="button" id="insert" aria-label="Insert a link to a cell" title="Insert a link to a cell, or type [[" hidden>[[ ]]</button>
-<div id="modes"><button type="button" id="to-preview">Preview</button><button type="button" id="to-edit">Edit</button></div>
+<div id="modes"><button type="button" id="to-preview" title="Preview (Esc)">Preview</button><button type="button" id="to-edit" title="Edit (Ctrl+Enter, or double-click the text)">Edit</button></div>
 </div>
 <article id="preview" tabindex="0" aria-label="Note preview"></article>
 <textarea id="text" aria-label="Note text in Markdown" spellcheck="false"></textarea>

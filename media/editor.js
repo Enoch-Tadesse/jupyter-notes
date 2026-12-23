@@ -9,6 +9,7 @@
   let id;
   let editing = false;
   let lastHtml = '';
+  let title = '';
   /** @type {{ text: string, tip: string, broken: boolean } | undefined} */
   let link;
 
@@ -34,6 +35,9 @@
     linkTitle();
   }
 
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let goTimer;
+
   /** Makes the note's opening heading clickable while the note is linked to a cell. */
   function linkTitle() {
     const heading = preview.firstElementChild;
@@ -43,13 +47,17 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.append(...heading.childNodes);
-      button.addEventListener('click', () => vscode.postMessage({ type: 'go' }));
+      button.addEventListener('click', (e) => {
+        clearTimeout(goTimer);
+        // Wait to see whether this is the first half of a double-click, which renames.
+        if (e.detail < 2) goTimer = setTimeout(() => vscode.postMessage({ type: 'go' }), e.detail ? 250 : 0);
+      });
       heading.append(button);
     } else if (!link && old) {
       old.replaceWith(...old.childNodes);
     }
     const button = heading.querySelector(':scope > button');
-    if (button && link) button.setAttribute('title', link.tip);
+    if (button && link) button.setAttribute('title', `${link.tip}. Double-click to rename.`);
   }
 
   function setLink(/** @type {typeof link} */ next) {
@@ -63,12 +71,13 @@
     linkTitle();
   }
 
-  function show(/** @type {{ id: number, text: string, html: string, file: string, link: typeof link } | undefined} */ note, /** @type {boolean} */ focus, /** @type {string | undefined} */ mode) {
+  function show(/** @type {{ id: number, text: string, title: string, html: string, file: string, link: typeof link } | undefined} */ note, /** @type {boolean} */ focus, /** @type {string | undefined} */ mode) {
     $('empty').hidden = !!note;
     $('editor').hidden = !note;
     const same = note?.id === id;
     id = note?.id;
     if (!note) return;
+    title = note.title;
     $('file').textContent = note.file;
     $('file').title = note.file;
     status('Saved');
@@ -84,7 +93,12 @@
     setLink(note.link);
     if (!same) preview.scrollTop = 0;
     // Notes open formatted. A new note opens ready for typing.
+    const back = same && mode && editing;
     if (focus || !same || mode) setMode(focus);
+    if (back) {
+      showLine(lineAt(text.selectionStart));
+      preview.focus({ preventScroll: true }); // so that Ctrl+Enter goes back to editing
+    }
     if (focus) text.focus();
   }
 
@@ -116,11 +130,121 @@
     document.execCommand('insertText', false, ref);
   }
 
-  $('to-edit').addEventListener('click', () => {
+  const lineAt = (/** @type {number} */ offset) => text.value.slice(0, offset).split('\n').length - 1;
+  const lineOf = (/** @type {Element} */ el) => Number(/** @type {HTMLElement} */ (el).dataset.line);
+
+  /** Opens the editor with the cursor at `offset`, at the height `y` where that text was in the preview. */
+  function editAt(/** @type {number} */ offset, /** @type {number} */ y) {
     setMode(true);
-    text.focus();
+    text.focus({ preventScroll: true });
+    text.setSelectionRange(offset, offset);
+    // A text box cannot say where a character is, so lay out the text before it in a copy.
+    const copy = document.createElement('div');
+    const style = getComputedStyle(text);
+    for (const p of ['font', 'padding', 'boxSizing', 'tabSize', 'letterSpacing']) copy.style[p] = style[p];
+    Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', top: 0, whiteSpace: 'pre-wrap', overflowWrap: 'break-word', width: `${text.clientWidth}px` });
+    copy.textContent = text.value.slice(0, offset);
+    const mark = copy.appendChild(document.createElement('span'));
+    mark.textContent = '|';
+    document.body.append(copy);
+    text.scrollTop = mark.offsetTop - Math.min(Math.max(y, 0), text.clientHeight - 40);
+    copy.remove();
+  }
+
+  /** Edits from the first block that is visible in the preview. */
+  function editHere() {
+    const top = preview.getBoundingClientRect().top;
+    const block = [...preview.querySelectorAll('[data-line]')].find((el) => el.getBoundingClientRect().bottom > top + 8);
+    const lines = text.value.split('\n');
+    // At the very top, start after the text instead: that is where a short note goes on.
+    if (!block || (preview.scrollTop === 0 && preview.scrollHeight <= preview.clientHeight)) return editAt(text.value.length, 0);
+    const line = lines.slice(0, lineOf(block) + 1).join('\n');
+    editAt(line.length, block.getBoundingClientRect().top - top);
+  }
+
+  /** Edits at a double-clicked word. */
+  function editWord(/** @type {Element} */ block) {
+    const selection = getSelection();
+    const word = selection?.toString().trim() ?? '';
+    const box = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : block.getBoundingClientRect();
+    const y = (box.height ? box : block.getBoundingClientRect()).top - preview.getBoundingClientRect().top;
+    const start = text.value.split('\n').slice(0, lineOf(block)).join('\n').length + (lineOf(block) ? 1 : 0);
+    let at = -1;
+    if (word && selection?.rangeCount) {
+      // The same word can come up earlier in the block, so count to the one that was clicked.
+      const before = document.createRange();
+      before.setStart(block, 0);
+      before.setEnd(selection.getRangeAt(0).startContainer, selection.getRangeAt(0).startOffset);
+      at = start - 1;
+      for (let n = before.toString().split(word).length; n > 0 && (at = text.value.indexOf(word, at + 1)) >= 0; n--);
+    }
+    editAt(at >= 0 ? at + word.length : start, y);
+  }
+
+  function showLine(/** @type {number} */ line) {
+    const block = [...preview.querySelectorAll('[data-line]')].filter((el) => lineOf(el) <= line).pop();
+    block?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Turns the heading into a text box. */
+  function editTitle(/** @type {Element} */ heading) {
+    clearTimeout(goTimer);
+    const html = lastHtml;
+    const input = document.createElement('input');
+    input.value = title;
+    input.setAttribute('aria-label', 'Note title');
+    heading.replaceChildren(input);
+    input.select();
+    let done = false;
+    const finish = (/** @type {boolean} */ save) => {
+      if (done) return;
+      done = true;
+      const next = input.value.trim();
+      if (lastHtml === html) {
+        lastHtml = '';
+        setHtml(html);
+      }
+      if (save && next && next !== title) vscode.postMessage({ type: 'rename', id, title: next });
+    };
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('keydown', (e) => {
+      if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+      e.stopPropagation();
+      finish(e.key === 'Enter');
+      preview.focus();
+    });
+  }
+
+  const toPreview = () => vscode.postMessage({ type: 'preview', id });
+  $('to-edit').addEventListener('click', editHere);
+  $('to-preview').addEventListener('click', toPreview);
+  preview.addEventListener('dblclick', (e) => {
+    const target = /** @type {Element} */ (e.target);
+    if (target.closest('.ref, a, input')) return;
+    const heading = target.closest('h1');
+    if (heading && heading === preview.firstElementChild && !heading.querySelector('.ref')) return editTitle(heading);
+    const block = target.closest('[data-line]');
+    if (block) editWord(block);
+    else editHere();
   });
-  $('to-preview').addEventListener('click', () => vscode.postMessage({ type: 'preview', id }));
+  document.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    if (e.key.toLowerCase() === 'n' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      vscode.postMessage({ type: 'new' });
+    }
+    if (id === undefined) return;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (editing) toPreview();
+      else editHere();
+    } else if (e.key === 'Escape' && editing) {
+      e.stopPropagation();
+      toPreview();
+    }
+  });
   $('new').addEventListener('click', () => vscode.postMessage({ type: 'new' }));
   for (const action of ['link', 'unlink', 'go']) $(action).addEventListener('click', () => vscode.postMessage({ type: action }));
   window.addEventListener('message', ({ data }) => {

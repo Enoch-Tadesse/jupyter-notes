@@ -2,7 +2,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { CellLink } from './cellLink';
-import { freePath, readIfExists, slugify, splitNote, titleOf, withCell, withTitle, writeAtomic } from './noteFiles';
+import { retargetRefs } from './cellRefs';
+import { cellOf, freePath, notebookOf, readIfExists, slugify, splitNote, titleOf, withCell, withTitle, writeAtomic } from './noteFiles';
 
 export interface NoteDocument {
   /** Stays the same when the note is renamed. */
@@ -109,6 +110,19 @@ export class NoteDocuments {
     doc.header = withCell(doc.header, notebook, cell);
     doc.dirty = true;
     return this.save(doc);
+  }
+
+  /** Follows a renamed notebook, in the header and in the text. True if the note mentioned it. */
+  renameNotebook(doc: NoteDocument, rename: (notebook: string) => string | undefined): boolean {
+    const own = notebookOf(doc.header);
+    const renamed = own && rename(own);
+    const text = retargetRefs(doc.text, rename);
+    if (!renamed && text === doc.text) return false;
+    if (renamed) doc.header = withCell(doc.header, renamed, cellOf(doc.header));
+    doc.text = text;
+    doc.dirty = true;
+    this.save(doc);
+    return true;
   }
 
   /** Forgets a document. Unsaved text is dropped, so save first if it matters. */

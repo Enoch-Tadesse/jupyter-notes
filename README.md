@@ -22,7 +22,14 @@ Then run "Developer: Reload Window" in VS Code.
 
 Open a project folder and click the page-and-pencil icon in the Activity Bar. The + button makes a note and files it under the notebook you have open. Right-click a note to rename or delete it.
 
-Notes open as formatted text. Press Edit to change the Markdown. Math goes between dollar signs, `$\sigma^2$` in a line or `$$...$$` on its own. Everything saves as you type and works offline.
+Notes open as formatted text. Double-click a word to edit the Markdown at that spot, or double-click a title to rename the note. Math goes between dollar signs, `$\sigma^2$` in a line or `$$...$$` on its own. Everything saves as you type and works offline.
+
+| Key | Action |
+|---|---|
+| `Ctrl+Enter` | switch between the preview and editing |
+| `Esc` | back to the preview |
+| `Ctrl+N` | new note, when the sidebar has the focus |
+| `F2`, `Delete` | rename or delete the note selected in the list |
 
 ## Links to cells
 
@@ -30,11 +37,13 @@ To link a note's title to a cell, select the cell in the notebook and press "Lin
 
 To link from inside the text, do one of these:
 
-- Press the note icon in a cell's toolbar. The link is added to the end of the open note.
+- Press the note icon in a cell's toolbar. Choose a note, and the link is added at its end. If you are editing a note, it goes there without asking.
 - Type `[[` while editing and pick a cell.
 - Type the cell's number, as in `[[cell:12]]`, or `[[denoising.ipynb#cell:12]]` for a cell in another notebook.
 
 When you go back to the preview, a typed number is replaced by the cell's ID, so the link still works after you add or move cells. If the cell is deleted, the link is marked "not found".
+
+If you rename or move a notebook in VS Code, its notes are updated. If you did it somewhere else, click one of the links and choose the notebook under its new name.
 
 Notebooks saved in a format older than nbformat 4.5 have no cell IDs. There, a link finds its cell by the first line of code, and changing that line breaks the link.
 

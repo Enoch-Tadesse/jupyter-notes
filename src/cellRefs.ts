@@ -40,14 +40,25 @@ export function withoutRefs(text: string): string {
   });
 }
 
+/** Changes the notebook that references name, as after a rename. Undefined leaves one as it is. */
+export function retargetRefs(text: string, rename: (notebook: string) => string | undefined): string {
+  return replaceRefs(text, (ref, raw) => {
+    const name = ref.notebook === undefined ? undefined : rename(ref.notebook);
+    return name === undefined ? raw : `[[${encode(name)}${raw.slice(raw.indexOf('#'))}`;
+  });
+}
+
 /** Swaps cell numbers for lasting references. `pin` returns undefined to leave one as it is. */
 export function pinRefs(text: string, pin: (ref: CellRef, number: number) => string | undefined): string {
+  return replaceRefs(text, (ref, raw) => ('number' in ref.target && pin(ref, ref.target.number)) || raw);
+}
+
+function replaceRefs(text: string, replace: (ref: CellRef, raw: string) => string): string {
   // Code is matched first so that references shown as code stay as typed.
   const re = new RegExp('(```[^]*?(?:```|$)|`[^`\\n]*`)|' + PATTERN, 'g');
   return text.replace(re, (all: string, code: string | undefined, ...m) => {
     if (code) return all;
-    const ref = fromMatch([all, ...m] as unknown as RegExpExecArray);
-    return ('number' in ref.target && pin(ref, ref.target.number)) || all;
+    return replace(fromMatch([all, ...m] as unknown as RegExpExecArray), all);
   });
 }
 

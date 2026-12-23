@@ -6,6 +6,9 @@ import * as vscode from 'vscode';
 import { parseRef } from '../../src/cellRefs';
 import type { TestApi } from '../../src/extension';
 
+/** Named in the error when the suite hangs. */
+let step = 'start';
+
 async function until(what: string, ok: () => boolean): Promise<void> {
   for (let i = 0; i < 100; i++) {
     if (ok()) return;
@@ -14,12 +17,18 @@ async function until(what: string, ok: () => boolean): Promise<void> {
   throw new Error(`Timed out waiting: ${what}`);
 }
 
+/** Clicks a note in the list, slowly enough not to count as a double-click. */
+async function click(file: string): Promise<void> {
+  await new Promise((r) => setTimeout(r, 450));
+  await vscode.commands.executeCommand('jupyterNotes.openNote', file);
+}
+
 export async function run(): Promise<void> {
   const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
   const result = path.join(root, '..', 'result.txt');
   try {
     // Fail from in here, so that VS Code closes. Stopping run.mjs would leave its window open.
-    const tooLong = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('The suite took too long.')), 45_000));
+    const tooLong = new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`The suite took too long, at: ${step}`)), 45_000));
     await Promise.race([suite(root), tooLong]);
     fs.writeFileSync(result, 'passed');
   } catch (e) {
@@ -37,6 +46,7 @@ async function suite(root: string): Promise<void> {
   assert.deepEqual(groups(), []);
 
   // A note made while a notebook is open belongs to that notebook.
+  step = 'A note made while a notebook is open belongs to that notebook.';
   const uri = vscode.Uri.file(path.join(root, 'sub', 'demo.ipynb'));
   await vscode.window.showNotebookDocument(await vscode.workspace.openNotebookDocument(uri));
   api.create('Gaussian noise');
@@ -45,12 +55,14 @@ async function suite(root: string): Promise<void> {
   assert.deepEqual(groups(), [['sub/demo.ipynb', ['Gaussian noise']]]);
 
   // Typing saves by itself and updates the title in the list.
+  step = 'Typing saves by itself and updates the title in the list.';
   const doc = api.editor.current!;
   api.editor.receive({ type: 'edit', id: doc.id, text: '# Noise\nMean: 0' });
   await until('autosave', () => fs.readFileSync(file, 'utf8').endsWith('# Noise\nMean: 0'));
   assert.deepEqual(groups(), [['sub/demo.ipynb', ['Noise']]]);
 
   // Changes made outside are picked up by the watcher.
+  step = 'Changes made outside are picked up by the watcher.';
   fs.writeFileSync(file, '---\nnotebook: sub/demo.ipynb\n---\n# Changed elsewhere\n');
   await until('outside change', () => api.editor.current?.text === '# Changed elsewhere\n');
 
@@ -60,20 +72,22 @@ async function suite(root: string): Promise<void> {
   assert.deepEqual(fs.readdirSync(notes), ['renamed.md']);
 
   // Without a notebook open, the note stands alone.
+  step = 'Without a notebook open, the note stands alone.';
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   await until('notebook closed', () => vscode.window.visibleNotebookEditors.length === 0);
   api.create('Loose');
   assert.deepEqual(groups(), [['sub/demo.ipynb', ['Renamed']], ['No notebook', ['Loose']]]);
 
-  await vscode.commands.executeCommand('jupyterNotes.openNote', renamed);
+  await click(renamed);
   assert.equal(api.editor.current?.path, renamed);
   // A linked title jumps to its cell, wherever the cell has moved to.
+  step = 'A linked title jumps to its cell, wherever the cell has moved to.';
   const notebook = await vscode.workspace.openNotebookDocument(uri);
   const linked = api.editor.current!;
   api.link(linked, notebook, 40);
   assert.match(fs.readFileSync(renamed, 'utf8'), /^cell: \{"id":"cell-40",/m);
   const top = () => vscode.window.activeNotebookEditor?.selection.start;
-  await vscode.commands.executeCommand('jupyterNotes.openNote', renamed);
+  await click(renamed);
   await until('jump to cell', () => top() === 40);
   await until('cell on screen', () => vscode.window.activeNotebookEditor!.visibleRanges.some((r) => r.start <= 40 && 40 < r.end));
   assert.equal(vscode.window.tabGroups.all.flatMap((g) => g.tabs).length, 1);
@@ -86,12 +100,27 @@ async function suite(root: string): Promise<void> {
   };
   const cell = (code: string) => new vscode.NotebookCellData(vscode.NotebookCellKind.Code, code, 'python');
   await change(vscode.NotebookEdit.insertCells(0, [cell('new'), cell('newer')]));
-  await vscode.commands.executeCommand('jupyterNotes.openNote', renamed);
+  await click(renamed);
   await until('jump after insert', () => top() === 42);
   assert.equal(api.titleLabel(linked)?.text, 'Cell 43');
 
   // References inside the text: added from a cell, typed by number, and to another notebook.
-  await vscode.commands.executeCommand('jupyterNotes.addToNote', notebook.cellAt(5));
+  step = 'References inside the text: added from a cell, typed by number, and to another notebook.';
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const addAndPick = async (move: string[]) => {
+    const added = vscode.commands.executeCommand('jupyterNotes.addToNote', notebook.cellAt(5));
+    await pause(400);
+    for (const command of [...move, 'workbench.action.acceptSelectedQuickOpenItem']) await vscode.commands.executeCommand(command);
+    await added;
+  };
+  // With several notes it asks which one. The open note comes first.
+  step = 'With several notes it asks which one. The open note comes first.';
+  await addAndPick(['workbench.action.quickOpenSelectNext']);
+  assert.match(fs.readFileSync(path.join(notes, 'loose.md'), 'utf8'), /- \[\[sub\/demo\.ipynb#cell-3 x3 = 3\]\]\n$/);
+  assert.equal(api.editor.current?.path, path.join(notes, 'loose.md'));
+  assert.ok(!linked.text.includes('cell-3'));
+  api.editor.show(linked);
+  await addAndPick([]);
   assert.match(linked.text, /\n- \[\[#cell-3 x3 = 3\]\]\n$/);
   api.editor.receive({ type: 'edit', id: linked.id, text: '# Renamed\nSee [[cell:12]], `[[cell:12]]`, [[cell:999]] and [[other.ipynb#cell:2]].' });
   api.editor.receive({ type: 'preview', id: linked.id });
@@ -111,6 +140,7 @@ async function suite(root: string): Promise<void> {
   assert.equal(api.titleLabel(linked)?.broken, true);
 
   // Scrolling the notebook changes the note, unless one is being edited or the setting is off.
+  step = 'Scrolling the notebook changes the note, unless one is being edited or the setting is off.';
   api.create('Early');
   const early = api.editor.current!;
   api.link(early, notebook, 20);
@@ -137,7 +167,8 @@ async function suite(root: string): Promise<void> {
   await vscode.commands.executeCommand('jupyterNotes.followOn');
   await until('follows when turned on', () => api.editor.current === late);
   // A clicked title keeps its note, and jumping to its cell does not bring up another one.
-  await vscode.commands.executeCommand('jupyterNotes.openNote', early.path);
+  step = 'A clicked title keeps its note, and jumping to its cell does not bring up another one.';
+  await click(early.path);
   await wait(1200);
   assert.equal(api.editor.current, early);
   await api.remove(early.path, false);
@@ -146,6 +177,22 @@ async function suite(root: string): Promise<void> {
   await vscode.commands.executeCommand('jupyterNotes.unlinkNote', renamed);
   assert.equal(api.titleLabel(linked), undefined);
   await vscode.commands.executeCommand('workbench.action.files.revert');
+
+  // Notes follow a notebook that is renamed, and a folder that is.
+  step = 'Notes follow a notebook that is renamed, and a folder that is.';
+  const loose = path.join(notes, 'loose.md');
+  const move = async (from: string, to: string) => {
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(vscode.Uri.file(path.join(root, from)), vscode.Uri.file(path.join(root, to)));
+    assert.ok(await vscode.workspace.applyEdit(edit));
+  };
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await move('sub/demo.ipynb', 'sub/new name.ipynb');
+  await until('header follows', () => fs.readFileSync(renamed, 'utf8').includes('notebook: sub/new name.ipynb\n'));
+  await until('text follows', () => fs.readFileSync(loose, 'utf8').includes('[[sub/new name.ipynb#cell-3 x3 = 3]]'));
+  await move('sub', 'moved');
+  await until('folder rename', () => fs.readFileSync(renamed, 'utf8').includes('notebook: moved/new name.ipynb\n'));
+  assert.deepEqual(groups()[0], ['moved/new name.ipynb', ['Renamed']]);
 
   await api.remove(renamed, false); // no trash: the test folder is in /tmp, which has none
   assert.equal(api.editor.current, undefined);

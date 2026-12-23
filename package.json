@@ -2,7 +2,7 @@
   "name": "jupyter-notes",
   "displayName": "Jupyter Notes",
   "description": "A sidebar for Markdown notes that live next to your Jupyter notebooks.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "local",
   "private": true,
   "repository": {
@@ -225,6 +225,12 @@
       {
         "command": "jupyterNotes.deleteNote",
         "key": "delete",
+        "when": "focusedView == jupyterNotes.list"
+      },
+      {
+        "command": "jupyterNotes.newNote",
+        "key": "ctrl+n",
+        "mac": "cmd+n",
         "when": "focusedView == jupyterNotes.list"
       }
     ],

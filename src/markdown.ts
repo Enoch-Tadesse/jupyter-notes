@@ -8,6 +8,11 @@ export interface LinkLabel { text: string; tip: string; broken: boolean }
 // html stays off: a note is shown as text and formatting, never as live HTML.
 const md = new MarkdownIt({ html: false, linkify: true }).use(katex, { throwOnError: false });
 
+// Marks each block with its line in the note, so that editing can start where the reader was.
+md.core.ruler.push('source_lines', (state) => {
+  for (const token of state.tokens) if (token.map && token.nesting >= 0) token.attrSet('data-line', String(token.map[0]));
+});
+
 md.inline.ruler.before('link', 'cell_ref', (state, silent) => {
   const raw = refAt(state.src, state.pos);
   if (!raw || state.pos + raw.length > state.posMax) return false;

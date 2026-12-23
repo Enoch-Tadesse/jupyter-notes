@@ -76,3 +76,9 @@ footer {
 }
 #preview .ref:hover { border-color: var(--vscode-textLink-foreground); }
 #preview .ref.error { border-style: dashed; color: var(--vscode-errorForeground); }
+#preview:focus-visible { outline: none; }
+#preview h1 > input {
+  width: 100%; box-sizing: border-box; padding: 1px 6px; font: inherit;
+  background: var(--vscode-input-background); color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, transparent)); border-radius: 4px;
+}
