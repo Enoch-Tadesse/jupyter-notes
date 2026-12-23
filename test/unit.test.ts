@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { linkTo, parseLink, resolveCell } from '../src/cellLink';
 import { appendRef, displayLabel, formatRef, parseRef, pinRefs } from '../src/cellRefs';
 import { renderMarkdown as render } from '../src/markdown';
+import { notesAt, readingCell } from '../src/section';
 import { NoteDocuments } from '../src/noteDocuments';
 import { cellOf, createNote, freePath, listNotes, notebookOf, NOTES_DIR, slugify, splitNote, titleOf, withCell, withTitle } from '../src/noteFiles';
 
@@ -206,7 +207,7 @@ test('linking keeps the text of the note, and unlinking restores the file', () =
   const before = read(file);
   const doc = docs.open(file);
   docs.setCell(doc, 'n.ipynb', { id: 'b', text: 'y' });
-  assert.equal(listNotes(dir)[0].linked, true);
+  assert.equal(listNotes(dir)[0].cell?.id, 'b');
   assert.equal(doc.text, '# A\n\n');
   docs.setCell(doc, 'n.ipynb', undefined);
   assert.equal(read(file), before);
@@ -259,4 +260,24 @@ test('adding a reference continues a list or starts one', () => {
   assert.equal(appendRef('# T\n\n- a\n', 'R'), '# T\n\n- a\n- R\n');
   assert.equal(appendRef('', 'R'), '- R\n');
   assert.equal(titleOf('# Noise in [[#a1 step one]]', '/x/a.md'), 'Noise in step one');
+});
+
+test('every cell can be reached by scrolling, in order', () => {
+  const seen = new Set<number>();
+  let before = 0;
+  for (let start = 0; start + 5 <= 60; start++) {
+    const cell = readingCell(start, start + 5, 60)!;
+    assert.ok(cell >= before && cell >= start && cell < start + 5);
+    seen.add(before = cell);
+  }
+  assert.ok(seen.has(0) && seen.has(59));
+  assert.equal(seen.size, 56);
+  assert.equal(readingCell(0, 5, 5), undefined);
+  assert.equal(readingCell(0, 0, 5), undefined);
+});
+
+test('a note stays until the next linked cell is reached', () => {
+  const notes = [{ path: 'b', index: 27 }, { path: 'a', index: 22 }, { path: 'c', index: 27 }, { path: 'gone', index: -1 }];
+  const at = (cell: number) => notesAt(notes, cell).map((n) => n.path);
+  assert.deepEqual([at(21), at(22), at(26), at(27), at(50)], [[], ['a'], ['a'], ['b', 'c'], ['b', 'c']]);
 });

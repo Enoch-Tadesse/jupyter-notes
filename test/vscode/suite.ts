@@ -18,7 +18,9 @@ export async function run(): Promise<void> {
   const root = vscode.workspace.workspaceFolders![0].uri.fsPath;
   const result = path.join(root, '..', 'result.txt');
   try {
-    await suite(root);
+    // Fail from in here, so that VS Code closes. Stopping run.mjs would leave its window open.
+    const tooLong = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('The suite took too long.')), 45_000));
+    await Promise.race([suite(root), tooLong]);
     fs.writeFileSync(result, 'passed');
   } catch (e) {
     fs.writeFileSync(result, String((e as Error).stack));
@@ -107,6 +109,40 @@ async function suite(root: string): Promise<void> {
 
   await change(vscode.NotebookEdit.deleteCells(new vscode.NotebookRange(42, 43)));
   assert.equal(api.titleLabel(linked)?.broken, true);
+
+  // Scrolling the notebook changes the note, unless one is being edited or the setting is off.
+  api.create('Early');
+  const early = api.editor.current!;
+  api.link(early, notebook, 20);
+  api.create('Late');
+  const late = api.editor.current!;
+  api.link(late, notebook, 30);
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const scroll = async (index: number) => {
+    vscode.window.activeNotebookEditor!.revealRange(new vscode.NotebookRange(index, index + 1), vscode.NotebookEditorRevealType.AtTop);
+    await wait(500);
+  };
+  await until('webview ready', () => !api.editor.canSwitch); // a new note opens in Edit
+  await scroll(22);
+  assert.equal(api.editor.current, late, 'stays while editing');
+  api.editor.receive({ type: 'preview', id: late.id });
+  await until('follows after editing', () => api.editor.current === early);
+  await scroll(34);
+  assert.equal(api.editor.current, late);
+  await scroll(24);
+  assert.equal(api.editor.current, early);
+  await vscode.commands.executeCommand('jupyterNotes.followOff');
+  await scroll(34);
+  assert.equal(api.editor.current, early, 'stays when turned off');
+  await vscode.commands.executeCommand('jupyterNotes.followOn');
+  await until('follows when turned on', () => api.editor.current === late);
+  // A clicked title keeps its note, and jumping to its cell does not bring up another one.
+  await vscode.commands.executeCommand('jupyterNotes.openNote', early.path);
+  await wait(1200);
+  assert.equal(api.editor.current, early);
+  await api.remove(early.path, false);
+  await api.remove(late.path, false);
+
   await vscode.commands.executeCommand('jupyterNotes.unlinkNote', renamed);
   assert.equal(api.titleLabel(linked), undefined);
   await vscode.commands.executeCommand('workbench.action.files.revert');

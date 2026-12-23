@@ -18,6 +18,7 @@
   }
 
   function setMode(/** @type {boolean} */ edit) {
+    if (edit !== editing) vscode.postMessage({ type: 'mode', editing: edit });
     editing = edit;
     text.hidden = !edit;
     preview.hidden = edit;

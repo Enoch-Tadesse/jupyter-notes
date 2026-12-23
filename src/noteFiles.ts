@@ -11,7 +11,8 @@ export interface NoteInfo {
   title: string;
   /** Notebook path relative to the workspace folder, or undefined. */
   notebook: string | undefined;
-  linked: boolean;
+  /** The cell its title is linked to. */
+  cell: CellLink | undefined;
   mtime: number;
 }
 
@@ -116,7 +117,7 @@ export function listNotes(workspaceDir: string): NoteInfo[] {
     const file = path.join(dir, name);
     try {
       const { header, body } = splitNote(fs.readFileSync(file, 'utf8'));
-      notes.push({ path: file, title: titleOf(body, file), notebook: notebookOf(header), linked: !!cellOf(header), mtime: fs.statSync(file).mtimeMs });
+      notes.push({ path: file, title: titleOf(body, file), notebook: notebookOf(header), cell: cellOf(header), mtime: fs.statSync(file).mtimeMs });
     } catch {
       // Removed since the directory was read, or not a readable file.
     }

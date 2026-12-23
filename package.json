@@ -2,7 +2,7 @@
   "name": "jupyter-notes",
   "displayName": "Jupyter Notes",
   "description": "A sidebar for Markdown notes that live next to your Jupyter notebooks.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "local",
   "private": true,
   "repository": {
@@ -106,6 +106,18 @@
         "category": "Jupyter Notes",
         "icon": "$(note)",
         "enablement": "workspaceFolderCount != 0"
+      },
+      {
+        "command": "jupyterNotes.followOn",
+        "title": "Turn On Follow Automatically",
+        "category": "Jupyter Notes",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "jupyterNotes.followOff",
+        "title": "Turn Off Follow Automatically",
+        "category": "Jupyter Notes",
+        "icon": "$(eye)"
       }
     ],
     "menus": {
@@ -113,6 +125,16 @@
         {
           "command": "jupyterNotes.newNote",
           "when": "view == jupyterNotes.list",
+          "group": "navigation"
+        },
+        {
+          "command": "jupyterNotes.followOn",
+          "when": "view == jupyterNotes.editor && !config.jupyterNotes.followAutomatically",
+          "group": "navigation"
+        },
+        {
+          "command": "jupyterNotes.followOff",
+          "when": "view == jupyterNotes.editor && config.jupyterNotes.followAutomatically",
           "group": "navigation"
         }
       ],
@@ -176,6 +198,14 @@
         {
           "command": "jupyterNotes.addToNote",
           "when": "activeEditor == workbench.editor.notebook"
+        },
+        {
+          "command": "jupyterNotes.followOn",
+          "when": "!config.jupyterNotes.followAutomatically"
+        },
+        {
+          "command": "jupyterNotes.followOff",
+          "when": "config.jupyterNotes.followAutomatically"
         }
       ],
       "notebook/cell/title": [
@@ -197,7 +227,17 @@
         "key": "delete",
         "when": "focusedView == jupyterNotes.list"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Jupyter Notes",
+      "properties": {
+        "jupyterNotes.followAutomatically": {
+          "type": "boolean",
+          "default": true,
+          "description": "Follow automatically: while you scroll a notebook, show the note linked to the cell you have reached. The note does not change while you are editing it."
+        }
+      }
+    }
   },
   "scripts": {
     "check": "tsc --noEmit",

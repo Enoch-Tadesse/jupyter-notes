@@ -37,8 +37,8 @@ export class NotesTree implements vscode.TreeDataProvider<Node> {
     item.id = info.path;
     item.description = age(info.mtime);
     item.tooltip = vscode.workspace.asRelativePath(info.path);
-    item.contextValue = info.linked ? 'noteLinked' : 'note';
-    item.iconPath = new vscode.ThemeIcon(info.linked ? 'link' : 'note');
+    item.contextValue = info.cell ? 'noteLinked' : 'note';
+    item.iconPath = new vscode.ThemeIcon(info.cell ? 'link' : 'note');
     item.command = { command: 'jupyterNotes.openNote', title: 'Open Note', arguments: [info.path] };
     return item;
   }
@@ -49,6 +49,10 @@ export class NotesTree implements vscode.TreeDataProvider<Node> {
       if (note) return note;
     }
     return undefined;
+  }
+
+  notes(): NoteInfo[] {
+    return (this.getChildren() as GroupNode[]).flatMap((g) => g.notes.map((n) => n.info));
   }
 
   private load(): GroupNode[] {

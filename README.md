@@ -38,6 +38,12 @@ When you go back to the preview, a typed number is replaced by the cell's ID, so
 
 Notebooks saved in a format older than nbformat 4.5 have no cell IDs. There, a link finds its cell by the first line of code, and changing that line breaks the link.
 
+## Follow automatically
+
+While you scroll a notebook, the sidebar shows the note whose title is linked to the cell you have reached. With one note linked to cell 23 and the next to cell 28, the first stays open until you get to cell 28. The note does not change while you are editing.
+
+Turn this off with the eye icon above the note, or with the setting `jupyterNotes.followAutomatically`.
+
 ## Where notes are stored
 
 Each note is a Markdown file in `.jupyter-notes/` in your project folder. The notebook and the linked cell are written at the top:

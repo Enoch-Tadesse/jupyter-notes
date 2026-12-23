@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { linkTo, resolveCell, type CellInfo } from './cellLink';
 import { appendRef, displayLabel, formatRef, parseRef, pinRefs, type CellRef } from './cellRefs';
 import type { LinkLabel } from './markdown';
+import { Follower, setFollowing } from './follower';
 import { NoteDocuments, type NoteDocument } from './noteDocuments';
 import { activeNotebook, cellsOf, openedNotebook, pickCell, revealCell } from './notebooks';
 import { NoteEditor } from './noteEditor';
@@ -35,8 +36,16 @@ export function activate(context: vscode.ExtensionContext) {
       );
     },
   }));
-  const editor = new NoteEditor(vscode.Uri.joinPath(context.extensionUri, 'media'), docs, { titleLabel, refLabel, pin, goToRef, pickRef });
+  const editor = new NoteEditor(vscode.Uri.joinPath(context.extensionUri, 'media'), docs, { titleLabel, refLabel, pin, goToRef, pickRef, ready: () => follower.soon() });
   const list = vscode.window.createTreeView('jupyterNotes.list', { treeDataProvider: tree });
+
+  const follower = new Follower({
+    notesOf: (notebook) => tree.notes().filter((n) =>
+      n.cell && n.notebook && path.join(path.dirname(path.dirname(n.path)), n.notebook) === notebook.uri.fsPath),
+    currentPath: () => editor.current?.path,
+    canSwitch: () => editor.canSwitch,
+    open: (file) => open(file),
+  });
 
   function open(file: string, focus = false): void {
     try {
@@ -90,6 +99,7 @@ export function activate(context: vscode.ExtensionContext) {
   let latestJump = 0;
   async function jump(doc: NoteDocument, name: string, find: (cells: CellInfo[]) => number): Promise<'missing' | undefined> {
     const current = ++latestJump;
+    follower.pause();
     const notebook = await openNotebook(notebookUri(doc, name));
     if (current !== latestJump) return undefined; // another link was clicked meanwhile
     if (!notebook) {
@@ -98,7 +108,9 @@ export function activate(context: vscode.ExtensionContext) {
     }
     const index = find(cellsOf(notebook));
     if (index < 0) return 'missing';
+    follower.pause(); // opening the notebook may have taken a while
     await revealCell(notebook, index);
+    follower.pause();
     return undefined;
   }
 
@@ -281,6 +293,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     list,
+    follower,
     { dispose: () => { clearTimeout(syncTimer); clearTimeout(linkTimer); watchers.forEach((w) => w.dispose()); } },
     vscode.workspace.onDidChangeWorkspaceFolders(() => { watch(); tree.refresh(); }),
     list.onDidChangeVisibility((e) => { if (e.visible && editor.current) select(editor.current.path); }),
@@ -289,6 +302,8 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('jupyterNotes.newNote', newNote),
     vscode.commands.registerCommand('jupyterNotes.openNote', openAndGo),
     vscode.commands.registerCommand('jupyterNotes.goToCell', goToCell),
+    vscode.commands.registerCommand('jupyterNotes.followOn', () => setFollowing(true)),
+    vscode.commands.registerCommand('jupyterNotes.followOff', () => setFollowing(false)),
     vscode.commands.registerCommand('jupyterNotes.addToNote', addToNote),
     vscode.commands.registerCommand('jupyterNotes.linkNote', linkNote),
     vscode.commands.registerCommand('jupyterNotes.unlinkNote', unlinkNote),
