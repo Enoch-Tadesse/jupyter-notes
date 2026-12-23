@@ -14,6 +14,8 @@ export interface NoteInfo {
   /** The cell its title is linked to. */
   cell: CellLink | undefined;
   mtime: number;
+  /** The note without its header. */
+  body: string;
 }
 
 export interface NoteContent {
@@ -40,10 +42,11 @@ export function cellOf(header: string): CellLink | undefined {
 }
 
 /** The header with its notebook and cell lines replaced. Any other lines are kept. */
-export function withCell(header: string, notebook: string, cell: CellLink | undefined): string {
+export function withCell(header: string, notebook: string | undefined, cell: CellLink | undefined): string {
   const eol = header.includes('\r\n') ? '\r\n' : '\n';
   const others = header.split(/\r?\n/).filter((l) => l && l !== '---' && !/^(notebook|cell):/.test(l));
-  const lines = [`notebook: ${notebook}`, ...(cell ? [`cell: ${JSON.stringify(cell)}`] : []), ...others];
+  if (!notebook && !others.length) return '';
+  const lines = [`notebook: ${notebook ?? ''}`.trimEnd(), ...(cell ? [`cell: ${JSON.stringify(cell)}`] : []), ...others];
   return ['---', ...lines, '---', ''].join(eol);
 }
 
@@ -95,10 +98,9 @@ export function writeAtomic(file: string, content: string): void {
   }
 }
 
-export function createNote(workspaceDir: string, title: string, notebook: string | undefined): string {
+export function createNote(workspaceDir: string, title: string, notebook: string | undefined, cell?: CellLink): string {
   const file = freePath(path.join(workspaceDir, NOTES_DIR), slugify(title));
-  const header = notebook ? `---\nnotebook: ${notebook}\n---\n` : '';
-  writeAtomic(file, `${header}# ${title}\n\n`);
+  writeAtomic(file, `${withCell('', notebook, cell)}# ${title}\n\n`);
   return file;
 }
 
@@ -117,7 +119,7 @@ export function listNotes(workspaceDir: string): NoteInfo[] {
     const file = path.join(dir, name);
     try {
       const { header, body } = splitNote(fs.readFileSync(file, 'utf8'));
-      notes.push({ path: file, title: titleOf(body, file), notebook: notebookOf(header), cell: cellOf(header), mtime: fs.statSync(file).mtimeMs });
+      notes.push({ path: file, title: titleOf(body, file), notebook: notebookOf(header), cell: cellOf(header), mtime: fs.statSync(file).mtimeMs, body });
     } catch {
       // Removed since the directory was read, or not a readable file.
     }

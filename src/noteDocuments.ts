@@ -2,7 +2,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { CellLink } from './cellLink';
-import { retargetRefs } from './cellRefs';
+import { qualifyRefs, retargetRefs } from './cellRefs';
 import { cellOf, freePath, notebookOf, readIfExists, slugify, splitNote, titleOf, withCell, withTitle, writeAtomic } from './noteFiles';
 
 export interface NoteDocument {
@@ -108,6 +108,19 @@ export class NoteDocuments {
   /** Links the note to a cell of a notebook, or removes the link. */
   setCell(doc: NoteDocument, notebook: string, cell: CellLink | undefined): boolean {
     doc.header = withCell(doc.header, notebook, cell);
+    doc.dirty = true;
+    return this.save(doc);
+  }
+
+  /** Files the note under another notebook, or none. Its links go on pointing to the cells they did. */
+  moveTo(doc: NoteDocument, notebook: string | undefined): boolean {
+    const old = notebookOf(doc.header);
+    return this.replace(doc, withCell(doc.header, notebook, undefined), old ? qualifyRefs(doc.text, old) : doc.text);
+  }
+
+  replace(doc: NoteDocument, header: string, text: string): boolean {
+    doc.header = header;
+    doc.text = text;
     doc.dirty = true;
     return this.save(doc);
   }

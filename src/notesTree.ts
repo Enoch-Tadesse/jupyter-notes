@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
+import { locateNotes } from './locate';
 import { listNotes, type NoteInfo } from './noteFiles';
 
 export interface GroupNode { kind: 'group'; key: string; label: string; notes: NoteNode[] }
-export interface NoteNode { kind: 'note'; info: NoteInfo; group: GroupNode }
+export interface NoteNode { kind: 'note'; info: NoteInfo; group: GroupNode; cell: number | undefined }
 export type Node = GroupNode | NoteNode;
 
 export class NotesTree implements vscode.TreeDataProvider<Node> {
@@ -32,10 +33,11 @@ export class NotesTree implements vscode.TreeDataProvider<Node> {
       item.contextValue = 'group';
       return item;
     }
-    const { info } = node;
+    const { info, cell } = node;
     const item = new vscode.TreeItem(info.title);
     item.id = info.path;
-    item.description = age(info.mtime);
+    const where = cell === undefined ? '' : cell < 0 ? 'Cell not found, ' : `Cell ${cell + 1}, `;
+    item.description = where + age(info.mtime);
     item.tooltip = vscode.workspace.asRelativePath(info.path);
     item.contextValue = info.cell ? 'noteLinked' : 'note';
     item.iconPath = new vscode.ThemeIcon(info.cell ? 'link' : 'note');
@@ -59,7 +61,9 @@ export class NotesTree implements vscode.TreeDataProvider<Node> {
     const folders = vscode.workspace.workspaceFolders?.filter((f) => f.uri.scheme === 'file') ?? [];
     const groups = new Map<string, GroupNode>();
     for (const folder of folders) {
-      for (const info of listNotes(folder.uri.fsPath)) {
+      const notes = listNotes(folder.uri.fsPath);
+      const cells = locateNotes(notes);
+      for (const info of notes) {
         const key = `${folder.uri.fsPath}|${info.notebook ?? ''}`;
         let group = groups.get(key);
         if (!group) {
@@ -67,9 +71,12 @@ export class NotesTree implements vscode.TreeDataProvider<Node> {
           group = { kind: 'group', key, label: folders.length > 1 ? `${name} (${folder.name})` : name, notes: [] };
           groups.set(key, group);
         }
-        group.notes.push({ kind: 'note', info, group });
+        group.notes.push({ kind: 'note', info, group, cell: cells.get(info.path) });
       }
     }
+    // In the order of the notebook. The rest follow by title, which is how listNotes sorts them.
+    const place = (n: NoteNode) => (n.cell === undefined || n.cell < 0 ? Infinity : n.cell);
+    for (const group of groups.values()) group.notes.sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
     // Notes without a notebook go last.
     const last = (g: GroupNode) => (g.key.endsWith('|') ? 1 : 0);
     return [...groups.values()].sort((a, b) => last(a) - last(b) || a.label.localeCompare(b.label));

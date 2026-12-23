@@ -4,8 +4,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { linkTo, parseLink, resolveCell } from '../src/cellLink';
-import { appendRef, displayLabel, formatRef, parseRef, pinRefs, retargetRefs } from '../src/cellRefs';
-import { renderMarkdown as render } from '../src/markdown';
+import { allRefs, appendRef, displayLabel, formatRef, parseRef, pinRefs, retargetRefs } from '../src/cellRefs';
+import { renderMarkdown as render, setTask } from '../src/markdown';
+import '../media/keys.js';
 import { notesAt, readingCell } from '../src/section';
 import { NoteDocuments } from '../src/noteDocuments';
 import { cellOf, createNote, freePath, listNotes, notebookOf, NOTES_DIR, slugify, splitNote, titleOf, withCell, withTitle } from '../src/noteFiles';
@@ -162,7 +163,10 @@ test('edits to a closed note are ignored, so a deleted note stays deleted', asyn
   assert.equal(fs.existsSync(file), false);
 });
 
-const renderMarkdown = (text: string) => render(text, (ref) => ({ text: displayLabel(ref), tip: 'tip', broken: false }));
+const renderMarkdown = (text: string) => render(text, {
+  label: (ref) => ({ text: displayLabel(ref), tip: 'tip', broken: false }),
+  image: (src) => `resolved/${src}`,
+});
 const cells = (...list: string[]) => list.map((s) => {
   const [id, source] = s.split('|');
   return { id: id || undefined, source };
@@ -295,4 +299,74 @@ test('a renamed notebook is followed in the header and the text, not in code', (
   assert.equal(docs.renameNotebook(doc, rename), true);
   assert.equal(read(file), '---\nnotebook: sub/b #2.ipynb\ncell: {"id":"c1","text":"x"}\n---\n# A\n[[sub/b %232.ipynb#c1 x]]');
   assert.equal(docs.renameNotebook(doc, rename), false);
+});
+
+// In these, | is the cursor and <...> a selection.
+type Change = { from: number; to: number; insert: string; start: number; end: number };
+const keys = (globalThis as unknown as { noteKeys: Record<'enter' | 'tab' | 'wrap', (...a: unknown[]) => Change | undefined> }).noteKeys;
+function press(key: 'enter' | 'tab' | 'wrap', marked: string, ...rest: unknown[]): string {
+  const start = marked.search(/[|<]/);
+  const value = marked.replace(/[|<>]/g, '');
+  const end = marked.includes('<') ? marked.indexOf('>') - 1 : start;
+  const c = keys[key](value, start, end, ...rest);
+  if (!c) return 'nothing';
+  const text = value.slice(0, c.from) + c.insert + value.slice(c.to);
+  return c.start === c.end ? `${text.slice(0, c.start)}|${text.slice(c.start)}` : `${text.slice(0, c.start)}<${text.slice(c.start, c.end)}>${text.slice(c.end)}`;
+}
+
+test('Enter continues and ends lists, and keeps code indented', () => {
+  assert.equal(press('enter', '- a|'), '- a\n- |');
+  assert.equal(press('enter', '- a|b'), '- a\n- |b');
+  assert.equal(press('enter', '  9. a|\nx'), '  9. a\n  10. |\nx');
+  assert.equal(press('enter', '- [x] a|'), '- [x] a\n- [ ] |');
+  assert.equal(press('enter', '- a\n- |'), '- a\n|');
+  assert.equal(press('enter', 'plain|'), 'nothing');
+  assert.equal(press('enter', '|- a'), 'nothing');
+  assert.equal(press('enter', '```\ndef f():|'), '```\ndef f():\n    |');
+  assert.equal(press('enter', '```\n    x|\n```'), '```\n    x\n    |\n```');
+});
+
+test('Tab nests list items and indents, Shift+Tab undoes it', () => {
+  assert.equal(press('tab', '- a\n- b|', false), '- a\n  - b|');
+  assert.equal(press('tab', '1. a\n2. b|', false), '1. a\n   2. b|');
+  assert.equal(press('tab', 'x|y', false), 'x    |y');
+  assert.equal(press('tab', '- a\n  - b|', true), '- a\n- b|');
+  assert.equal(press('tab', 'x|', true), 'nothing');
+  assert.equal(press('tab', '```\n<a\n\nb>\n```', false), '```\n    <a\n\n    b>\n```');
+});
+
+test('Ctrl+B and Ctrl+I add and remove their marks', () => {
+  assert.equal(press('wrap', 'a <b> c', '**'), 'a **<b>** c');
+  assert.equal(press('wrap', 'a **<b>** c', '**'), 'a <b> c');
+  assert.equal(press('wrap', 'a **<b>** c', '*'), 'a ***<b>*** c');
+  assert.equal(press('wrap', 'a ***<b>*** c', '*'), 'a **<b>** c');
+  assert.equal(press('wrap', 'a |', '**'), 'a **|**');
+});
+
+test('checkboxes, images and code colors', () => {
+  const html = renderMarkdown('- [ ] a **b**\n- [x] c\n- [y] d\n\n![alt](fig%201.png)\n\n```python\ndef f(): return "<b>"\n```\n\n```nope\n<x>\n```');
+  assert.match(html, /<li data-line="0" class="task"><input type="checkbox" data-task="0" aria-label="Done">a <strong>/);
+  assert.match(html, /data-task="1" aria-label="Done" checked="">c/);
+  assert.ok(html.includes('[y] d') && html.includes('src="resolved/fig%201.png"'));
+  assert.ok(html.includes('hljs-keyword') && html.includes('&lt;b&gt;') && html.includes('&lt;x&gt;'));
+  assert.equal(setTask('- [ ] a [ ] b\n1. [x] c', 0, true), '- [x] a [ ] b\n1. [x] c');
+  assert.equal(setTask('- [ ] a\n1. [x] c', 1, false), '- [ ] a\n1. [ ] c');
+  assert.equal(setTask('no box', 0, true), 'no box');
+});
+
+test('moving a note keeps its links pointing at the same cells', () => {
+  const file = createNote(dir, 'A', 'a b.ipynb', { id: 'c1', text: 'x' });
+  const doc = docs.open(file);
+  docs.edit(doc.id, '[[#c1 x]] [[cell:2]] [[z.ipynb#c3 y]] `[[#c1 x]]`');
+  docs.moveTo(doc, 'z.ipynb');
+  assert.equal(read(file), '---\nnotebook: z.ipynb\n---\n[[a b.ipynb#c1 x]] [[a b.ipynb#cell:2]] [[z.ipynb#c3 y]] `[[#c1 x]]`');
+  assert.deepEqual(allRefs(doc.text).map((r) => r.notebook), ['a b.ipynb', 'a b.ipynb', 'z.ipynb']);
+  docs.moveTo(doc, undefined);
+  assert.ok(read(file).startsWith('[[a b.ipynb'));
+  // Header lines that are not ours survive, and stay out of the text.
+  docs.replace(doc, '---\nnotebook: a.ipynb\ntags: t\n---\n', 'x');
+  docs.moveTo(doc, undefined);
+  assert.equal(read(file), '---\nnotebook:\ntags: t\n---\nx');
+  assert.equal(listNotes(dir)[0].notebook, undefined);
+  assert.equal(splitNote(read(file)).body, 'x');
 });

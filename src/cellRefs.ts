@@ -40,6 +40,22 @@ export function withoutRefs(text: string): string {
   });
 }
 
+/** Every reference in a note, leaving out those shown as code. */
+export function allRefs(text: string): CellRef[] {
+  const refs: CellRef[] = [];
+  replaceRefs(text, (ref, raw) => { refs.push(ref); return raw; });
+  return refs;
+}
+
+/** Writes the notebook into references that left it out, for a note that moves to another one. */
+export function qualifyRefs(text: string, notebook: string): string {
+  return replaceRefs(text, (ref, raw) => {
+    if (ref.notebook !== undefined) return raw;
+    const target = raw.slice(2);
+    return `[[${encode(notebook)}${target.startsWith('#') ? '' : '#'}${target}`;
+  });
+}
+
 /** Changes the notebook that references name, as after a rename. Undefined leaves one as it is. */
 export function retargetRefs(text: string, rename: (notebook: string) => string | undefined): string {
   return replaceRefs(text, (ref, raw) => {

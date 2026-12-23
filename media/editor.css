@@ -82,3 +82,25 @@ footer {
   background: var(--vscode-input-background); color: var(--vscode-input-foreground);
   border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, transparent)); border-radius: 4px;
 }
+
+#preview { padding-inline: max(20px, calc((100% - 760px) / 2)); } /* a readable width in a wide tab */
+#preview img { max-width: 100%; }
+#preview li.task { list-style: none; margin-left: -20px; }
+#preview li.task input { margin: 0 7px 0 0; vertical-align: -2px; accent-color: var(--vscode-textLink-foreground); }
+#preview .found { background: var(--vscode-editor-findMatchHighlightBackground); border-radius: 3px; }
+
+/* VS Code does not share its syntax colors with panels, so these are its default dark and light ones. */
+.hljs-comment { color: #6a9955; }
+.hljs-keyword, .hljs-literal, .hljs-variable.language_ { color: #569cd6; }
+.hljs-string, .hljs-regexp { color: #ce9178; }
+.hljs-number { color: #b5cea8; }
+.hljs-title, .hljs-built_in, .hljs-meta { color: #dcdcaa; }
+.hljs-attr, .hljs-params { color: #9cdcfe; }
+.vscode-light .hljs-comment { color: #008000; }
+.vscode-light .hljs-keyword, .vscode-light .hljs-literal, .vscode-light .hljs-variable.language_ { color: #0000ff; }
+.vscode-light .hljs-string, .vscode-light .hljs-regexp { color: #a31515; }
+.vscode-light .hljs-number { color: #098658; }
+.vscode-light .hljs-title, .vscode-light .hljs-built_in, .vscode-light .hljs-meta { color: #795e26; }
+.vscode-light .hljs-attr, .vscode-light .hljs-params { color: #001080; }
+#preview pre code { color: var(--vscode-editor-foreground); }
+#preview li.task > ul, #preview li.task > ol { padding-left: 42px; }

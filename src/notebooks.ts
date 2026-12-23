@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { firstLine, resolveCell, type CellInfo, type CellLink } from './cellLink';
@@ -7,6 +8,31 @@ export function cellsOf(notebook: vscode.NotebookDocument): CellInfo[] {
     id: typeof c.metadata?.id === 'string' ? c.metadata.id : undefined,
     source: c.document.getText(),
   }));
+}
+
+const fileCache = new Map<string, { stamp: string; cells: CellInfo[] | undefined }>();
+
+/** The cells of a notebook, read from its file when it is not open. Undefined if that is not possible. */
+export function cellsIn(uri: vscode.Uri): CellInfo[] | undefined {
+  const open = openedNotebook(uri);
+  if (open) return cellsOf(open);
+  try {
+    const { mtimeMs, size } = fs.statSync(uri.fsPath);
+    const stamp = `${mtimeMs} ${size}`;
+    const known = fileCache.get(uri.fsPath);
+    if (known?.stamp === stamp) return known.cells;
+    // Reading a notebook full of large outputs would hold up the list for no more than cell numbers.
+    const cells = size > 30_000_000 ? undefined : parseCells(fs.readFileSync(uri.fsPath, 'utf8'));
+    fileCache.set(uri.fsPath, { stamp, cells });
+    return cells;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseCells(json: string): CellInfo[] | undefined {
+  const { cells } = JSON.parse(json) as { cells?: { id?: string; source: string | string[] }[] };
+  return cells?.map((c) => ({ id: c.id, source: Array.isArray(c.source) ? c.source.join('') : c.source }));
 }
 
 /** The Jupyter notebook in front of the user, if any. */
@@ -27,7 +53,9 @@ export async function revealCell(notebook: vscode.NotebookDocument, index: numbe
     g.tabs.some((t) => t.input instanceof vscode.TabInputNotebook && t.input.uri.toString() === uri));
   const range = new vscode.NotebookRange(index, index + 1);
   const editor = await vscode.window.showNotebookDocument(notebook, {
-    viewColumn: group?.viewColumn,
+    // Do not cover a note that is open in a tab.
+    viewColumn: group?.viewColumn
+      ?? (vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputWebview ? vscode.ViewColumn.One : undefined),
     preserveFocus: true,
     selections: [range],
   });

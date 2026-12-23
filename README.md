@@ -20,14 +20,18 @@ Then run "Developer: Reload Window" in VS Code.
 
 ## Notes
 
-Open a project folder and click the page-and-pencil icon in the Activity Bar. The + button makes a note and files it under the notebook you have open. Right-click a note to rename or delete it.
+Open a project folder and click the page-and-pencil icon in the Activity Bar. The + button makes a note and files it under the notebook you have open. Right-click a note to rename it, delete it, move it to another notebook or open it in a tab. Linked notes are listed in the order of their cells.
 
-Notes open as formatted text. Double-click a word to edit the Markdown at that spot, or double-click a title to rename the note. Math goes between dollar signs, `$\sigma^2$` in a line or `$$...$$` on its own. Everything saves as you type and works offline.
+Notes open as formatted text. Double-click a word to edit the Markdown at that spot, or double-click a title to rename the note. Math goes between dollar signs, `$\sigma^2$` in a line or `$$...$$` on its own. `- [ ]` makes a checkbox you can tick in the preview. Image paths can start from the project folder, as in `![Loss](outputs/loss.png)`. Everything saves as you type and works offline.
+
+The magnifier icon searches the text of all notes. VS Code's own search skips them if `.jupyter-notes/` is in `.gitignore`.
 
 | Key | Action |
 |---|---|
 | `Ctrl+Enter` | switch between the preview and editing |
 | `Esc` | back to the preview |
+| `Tab`, `Shift+Tab` | indent or outdent, and nest list items |
+| `Ctrl+B`, `Ctrl+I` | bold, italic |
 | `Ctrl+N` | new note, when the sidebar has the focus |
 | `F2`, `Delete` | rename or delete the note selected in the list |
 
@@ -40,6 +44,10 @@ To link from inside the text, do one of these:
 - Press the note icon in a cell's toolbar. Choose a note, and the link is added at its end. If you are editing a note, it goes there without asking.
 - Type `[[` while editing and pick a cell.
 - Type the cell's number, as in `[[cell:12]]`, or `[[denoising.ipynb#cell:12]]` for a cell in another notebook.
+
+To start a note from a cell, open the `...` menu in the cell's toolbar and choose "New Note About This Cell".
+
+Cells show the titles of the notes that point to them. Click one to open the note.
 
 When you go back to the preview, a typed number is replaced by the cell's ID, so the link still works after you add or move cells. If the cell is deleted, the link is marked "not found".
 

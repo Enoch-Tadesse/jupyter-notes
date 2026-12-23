@@ -115,6 +115,44 @@
     return fences % 2 === 1 || ticks % 2 === 1;
   }
 
+  function apply(/** @type {{ from: number, to: number, insert: string, start: number, end: number }} */ change) {
+    text.setSelectionRange(change.from, change.to);
+    // Unlike setting the value, this can be undone, and it fires the input event that saves.
+    document.execCommand(change.insert ? 'insertText' : 'delete', false, change.insert);
+    text.setSelectionRange(change.start, change.end);
+  }
+
+  text.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.altKey) return;
+    // @ts-ignore: from keys.js
+    const keys = globalThis.noteKeys;
+    const { value, selectionStart: from, selectionEnd: to } = text;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    let change;
+    if (key === 'tab' && !ctrl) change = keys.tab(value, from, to, e.shiftKey);
+    else if (key === 'enter' && !ctrl && !e.shiftKey) change = keys.enter(value, from, to);
+    else if (ctrl && !e.shiftKey && (key === 'b' || key === 'i')) change = keys.wrap(value, from, to, key === 'b' ? '**' : '*');
+    if (!change && key !== 'tab') return;
+    e.preventDefault();
+    e.stopPropagation(); // Ctrl+B would also hide the sidebar
+    if (change) apply(change);
+  });
+
+  preview.addEventListener('change', (e) => {
+    const box = /** @type {HTMLInputElement} */ (e.target);
+    if (box.dataset.task) vscode.postMessage({ type: 'check', id, line: Number(box.dataset.task), done: box.checked });
+  });
+
+  /** Goes to a line found by searching the notes. */
+  function find(/** @type {number} */ line) {
+    if (editing) return editAt(text.value.split('\n').slice(0, line + 1).join('\n').length, 40);
+    const block = [...preview.querySelectorAll('[data-line]')].filter((el) => lineOf(el) <= line).pop();
+    block?.scrollIntoView({ block: 'center' });
+    block?.classList.add('found');
+    setTimeout(() => block?.classList.remove('found'), 1500);
+  }
+
   $('insert').addEventListener('click', () => vscode.postMessage({ type: 'pick', id }));
   preview.addEventListener('click', (e) => {
     const ref = /** @type {HTMLElement} */ (e.target).closest('.ref');
@@ -125,9 +163,8 @@
     text.focus();
     if (!ref) return;
     const at = text.selectionStart;
-    if (text.value.slice(0, at).endsWith('[[')) text.setSelectionRange(at - 2, text.selectionEnd);
-    // Unlike setting the value, this can be undone, and it fires the input event that saves.
-    document.execCommand('insertText', false, ref);
+    const from = text.value.slice(0, at).endsWith('[[') ? at - 2 : at;
+    apply({ from, to: text.selectionEnd, insert: ref, start: from + ref.length, end: from + ref.length });
   }
 
   const lineAt = (/** @type {number} */ offset) => text.value.slice(0, offset).split('\n').length - 1;
@@ -255,6 +292,7 @@
       setHtml(data.html);
       setLink(data.link);
     } else if (data.type === 'insert') insert(data.text);
+    else if (data.type === 'find') find(data.line);
   });
   setMode(editing);
   vscode.postMessage({ type: 'ready' });

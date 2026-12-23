@@ -2,7 +2,7 @@
   "name": "jupyter-notes",
   "displayName": "Jupyter Notes",
   "description": "A sidebar for Markdown notes that live next to your Jupyter notebooks.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "local",
   "private": true,
   "repository": {
@@ -118,6 +118,30 @@
         "title": "Turn Off Follow Automatically",
         "category": "Jupyter Notes",
         "icon": "$(eye)"
+      },
+      {
+        "command": "jupyterNotes.searchNotes",
+        "title": "Search Notes...",
+        "category": "Jupyter Notes",
+        "icon": "$(search)",
+        "enablement": "workspaceFolderCount != 0"
+      },
+      {
+        "command": "jupyterNotes.newNoteFromCell",
+        "title": "New Note About This Cell...",
+        "category": "Jupyter Notes",
+        "enablement": "workspaceFolderCount != 0"
+      },
+      {
+        "command": "jupyterNotes.moveNote",
+        "title": "Move to Notebook...",
+        "category": "Jupyter Notes"
+      },
+      {
+        "command": "jupyterNotes.openInTab",
+        "title": "Open in Tab",
+        "category": "Jupyter Notes",
+        "icon": "$(link-external)"
       }
     ],
     "menus": {
@@ -125,17 +149,27 @@
         {
           "command": "jupyterNotes.newNote",
           "when": "view == jupyterNotes.list",
-          "group": "navigation"
+          "group": "navigation@2"
         },
         {
           "command": "jupyterNotes.followOn",
           "when": "view == jupyterNotes.editor && !config.jupyterNotes.followAutomatically",
-          "group": "navigation"
+          "group": "navigation@1"
         },
         {
           "command": "jupyterNotes.followOff",
           "when": "view == jupyterNotes.editor && config.jupyterNotes.followAutomatically",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "jupyterNotes.searchNotes",
+          "when": "view == jupyterNotes.list",
+          "group": "navigation@1"
+        },
+        {
+          "command": "jupyterNotes.openInTab",
+          "when": "view == jupyterNotes.editor",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -168,6 +202,16 @@
           "command": "jupyterNotes.unlinkNote",
           "when": "view == jupyterNotes.list && viewItem == noteLinked",
           "group": "0_link@2"
+        },
+        {
+          "command": "jupyterNotes.openInTab",
+          "when": "view == jupyterNotes.list && viewItem =~ /^note/",
+          "group": "0_link@0"
+        },
+        {
+          "command": "jupyterNotes.moveNote",
+          "when": "view == jupyterNotes.list && viewItem =~ /^note/",
+          "group": "1_edit@0"
         }
       ],
       "commandPalette": [
@@ -206,6 +250,14 @@
         {
           "command": "jupyterNotes.followOff",
           "when": "config.jupyterNotes.followAutomatically"
+        },
+        {
+          "command": "jupyterNotes.newNoteFromCell",
+          "when": "activeEditor == workbench.editor.notebook"
+        },
+        {
+          "command": "jupyterNotes.moveNote",
+          "when": "false"
         }
       ],
       "notebook/cell/title": [
@@ -213,6 +265,11 @@
           "command": "jupyterNotes.addToNote",
           "when": "notebookType == jupyter-notebook",
           "group": "inline@90"
+        },
+        {
+          "command": "jupyterNotes.newNoteFromCell",
+          "when": "notebookType == jupyter-notebook",
+          "group": "jupyterNotes@1"
         }
       ]
     },
@@ -260,6 +317,7 @@
     "@vscode/markdown-it-katex": "^1.1.2",
     "@vscode/vsce": "^3.9.2",
     "esbuild": "^0.28.2",
+    "highlight.js": "^11.12.0",
     "katex": "^0.16.47",
     "markdown-it": "^15.2.1",
     "typescript": "^7.1.2"

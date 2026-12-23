@@ -153,6 +153,11 @@ async function suite(root: string): Promise<void> {
     await wait(500);
   };
   await until('webview ready', () => !api.editor.canSwitch); // a new note opens in Edit
+  // The list is in the order of the cells, and cells show the notes that point to them.
+  assert.deepEqual(groups()[0][1], ['Early', 'Late', 'Renamed']); // the cell of Renamed is gone
+  const marksOf = (index: number) => api.marks.provideCellStatusBarItems(notebook.cellAt(index)).map((i) => i.text);
+  assert.deepEqual([marksOf(20), marksOf(11), marksOf(12)], [['$(note) Early'], ['$(note) Renamed'], []]);
+
   await scroll(22);
   assert.equal(api.editor.current, late, 'stays while editing');
   api.editor.receive({ type: 'preview', id: late.id });
@@ -177,6 +182,35 @@ async function suite(root: string): Promise<void> {
   await vscode.commands.executeCommand('jupyterNotes.unlinkNote', renamed);
   assert.equal(api.titleLabel(linked), undefined);
   await vscode.commands.executeCommand('workbench.action.files.revert');
+
+  // A note made from a cell is linked to it, and named after it.
+  await vscode.window.showNotebookDocument(notebook);
+  const made = vscode.commands.executeCommand('jupyterNotes.newNoteFromCell', notebook.cellAt(7));
+  await pause(400);
+  await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+  await made;
+  const fromCell = api.editor.current!;
+  assert.equal(api.docs.title(fromCell), 'x5 = 5');
+  assert.equal(api.titleLabel(fromCell)?.text, 'Cell 8');
+
+  // A tab keeps its note when the sidebar moves on, and both show the same text.
+  await vscode.commands.executeCommand('jupyterNotes.openInTab');
+  assert.equal(api.tabs.views.length, 1);
+  const [tabView] = api.tabs.views;
+  await click(renamed);
+  assert.equal(tabView.current, fromCell);
+  tabView.receive({ type: 'edit', id: fromCell.id, text: '# x5\n- [ ] do\n[[#cell-5 x5 = 5]]' });
+  tabView.receive({ type: 'check', id: fromCell.id, line: 1, done: true });
+  assert.ok(fs.readFileSync(fromCell.path, 'utf8').endsWith('# x5\n- [x] do\n[[#cell-5 x5 = 5]]'));
+
+  // Moving it to another notebook keeps the link in its text.
+  api.moveTo(fromCell, 'other.ipynb');
+  assert.equal(api.titleLabel(fromCell), undefined);
+  assert.deepEqual(groups().find((g) => g[0] === 'other.ipynb'), ['other.ipynb', ['x5']]);
+  assert.equal(api.refLabel(fromCell, parseRef('[[sub/demo.ipynb#cell-5 x5 = 5]]')!).text, 'Cell 8: x5 = 5');
+  assert.ok(fromCell.text.endsWith('[[sub/demo.ipynb#cell-5 x5 = 5]]'));
+  await api.remove(fromCell.path, false);
+  assert.equal(api.tabs.views.length, 0);
 
   // Notes follow a notebook that is renamed, and a folder that is.
   step = 'Notes follow a notebook that is renamed, and a folder that is.';
