@@ -1,0 +1,108 @@
+// Reading, naming and listing note files. No VS Code imports, so it can be tested on its own.
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+export const NOTES_DIR = '.jupyter-notes';
+
+export interface NoteInfo {
+  path: string;
+  title: string;
+  /** Notebook path relative to the workspace folder, or undefined. */
+  notebook: string | undefined;
+  mtime: number;
+}
+
+export interface NoteContent {
+  /** The raw header block including its closing line, or ''. Never shown in the editor. */
+  header: string;
+  body: string;
+}
+
+/** A leading `---` block counts as our header only if it names a notebook. */
+export function splitNote(raw: string): NoteContent {
+  const m = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(raw);
+  if (!m || !/^notebook:/m.test(m[0])) return { header: '', body: raw };
+  return { header: m[0], body: raw.slice(m[0].length) };
+}
+
+export function notebookOf(header: string): string | undefined {
+  const value = /^notebook:[ \t]*(.*?)[ \t]*\r?$/m.exec(header)?.[1];
+  return value || undefined;
+}
+
+const HEADING = /^(\s*#[ \t]+)(\S.*?)[ \t]*(?=\r?\n|$)/;
+
+/** The title is the note's opening `# Heading`, or its file name when there is none. */
+export function titleOf(body: string, file: string): string {
+  return HEADING.exec(body)?.[2] ?? path.basename(file, '.md');
+}
+
+/** Rewrites the opening heading. A note without one is left alone: its file name is its title. */
+export function withTitle(body: string, title: string): string {
+  return body.replace(HEADING, (_all, hash: string) => hash + title);
+}
+
+export function slugify(title: string): string {
+  const slug = title.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-');
+  return [...slug].slice(0, 60).join('').replace(/^-+|-+$/g, '') || 'note';
+}
+
+/** A free path for `slug` in `dir`: slug.md, slug-2.md, ... `own` may be reused by its own note. */
+export function freePath(dir: string, slug: string, own?: string): string {
+  for (let i = 1; ; i++) {
+    const candidate = path.join(dir, i === 1 ? `${slug}.md` : `${slug}-${i}.md`);
+    if (candidate === own || !fs.existsSync(candidate)) return candidate;
+  }
+}
+
+export function readIfExists(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw e;
+  }
+}
+
+/** Writes beside the target and renames over it, so a crash cannot leave half a note. */
+export function writeAtomic(file: string, content: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
+  try {
+    fs.writeFileSync(temp, content, 'utf8');
+    fs.renameSync(temp, file);
+  } catch (e) {
+    fs.rmSync(temp, { force: true });
+    throw e;
+  }
+}
+
+export function createNote(workspaceDir: string, title: string, notebook: string | undefined): string {
+  const file = freePath(path.join(workspaceDir, NOTES_DIR), slugify(title));
+  const header = notebook ? `---\nnotebook: ${notebook}\n---\n` : '';
+  writeAtomic(file, `${header}# ${title}\n\n`);
+  return file;
+}
+
+export function listNotes(workspaceDir: string): NoteInfo[] {
+  const dir = path.join(workspaceDir, NOTES_DIR);
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
+  }
+  const notes: NoteInfo[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.md') || name.startsWith('.')) continue;
+    const file = path.join(dir, name);
+    try {
+      const { header, body } = splitNote(fs.readFileSync(file, 'utf8'));
+      notes.push({ path: file, title: titleOf(body, file), notebook: notebookOf(header), mtime: fs.statSync(file).mtimeMs });
+    } catch {
+      // Removed since the directory was read, or not a readable file.
+    }
+  }
+  return notes.sort((a, b) => a.title.localeCompare(b.title));
+}

@@ -1,0 +1,152 @@
+{
+  "name": "jupyter-notes",
+  "displayName": "Jupyter Notes",
+  "description": "A sidebar for Markdown notes that live next to your Jupyter notebooks.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "private": true,
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Notebooks"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "jupyterNotes",
+          "title": "Jupyter Notes",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "jupyterNotes": [
+        {
+          "id": "jupyterNotes.list",
+          "name": "Notes",
+          "initialSize": 1
+        },
+        {
+          "id": "jupyterNotes.editor",
+          "name": "Note",
+          "type": "webview",
+          "initialSize": 3
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "jupyterNotes.list",
+        "contents": "No notes yet.\n[New Note](command:jupyterNotes.newNote)",
+        "when": "workspaceFolderCount != 0"
+      },
+      {
+        "view": "jupyterNotes.list",
+        "contents": "Notes are saved inside your project folder, so open a folder first.\n[Open Folder](command:vscode.openFolder)",
+        "when": "workspaceFolderCount == 0"
+      }
+    ],
+    "commands": [
+      {
+        "command": "jupyterNotes.newNote",
+        "title": "New Note",
+        "category": "Jupyter Notes",
+        "icon": "$(add)",
+        "enablement": "workspaceFolderCount != 0"
+      },
+      {
+        "command": "jupyterNotes.openNote",
+        "title": "Open Note",
+        "category": "Jupyter Notes"
+      },
+      {
+        "command": "jupyterNotes.renameNote",
+        "title": "Rename...",
+        "category": "Jupyter Notes"
+      },
+      {
+        "command": "jupyterNotes.deleteNote",
+        "title": "Delete",
+        "category": "Jupyter Notes",
+        "icon": "$(trash)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "jupyterNotes.newNote",
+          "when": "view == jupyterNotes.list",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "jupyterNotes.deleteNote",
+          "when": "view == jupyterNotes.list && viewItem == note",
+          "group": "inline"
+        },
+        {
+          "command": "jupyterNotes.renameNote",
+          "when": "view == jupyterNotes.list && viewItem == note",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "jupyterNotes.deleteNote",
+          "when": "view == jupyterNotes.list && viewItem == note",
+          "group": "1_edit@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "jupyterNotes.openNote",
+          "when": "false"
+        },
+        {
+          "command": "jupyterNotes.renameNote",
+          "when": "false"
+        },
+        {
+          "command": "jupyterNotes.deleteNote",
+          "when": "false"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "jupyterNotes.renameNote",
+        "key": "f2",
+        "when": "focusedView == jupyterNotes.list"
+      },
+      {
+        "command": "jupyterNotes.deleteNote",
+        "key": "delete",
+        "when": "focusedView == jupyterNotes.list"
+      }
+    ]
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "test": "node build.mjs && node --test out/unit.test.js",
+    "test:vscode": "node build.mjs && node test/vscode/run.mjs",
+    "vscode:prepublish": "npm run check && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.100.0",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
